@@ -45,6 +45,8 @@ from `origin` when absent). The tmux session defaults to `omp-<worktree dir>`.
      says the server copy is dead.
    - tmux name in use: pass `--tmux <other>`.
    - server worktree on another branch, or a diverged branch: ask the user.
+   - `probe` also needs `$PI_SESSION_FILE` (or `--session-file`) and a repository `cwd`, so run it
+     from inside omp, not a bare shell; `uv` must be on the laptop.
 3. **Write the hand-off note** to a temp file: what was in progress, what the stopped agents owed,
    where saved state lives on the server, what to do next. Use server paths (`/Users/<server
    user>/...`, shown as `server` in the probe). The script adds the generic facts itself (what was
@@ -61,6 +63,11 @@ from `origin` when absent). The tmux session defaults to `omp-<worktree dir>`.
    user how to attach: `ssh <host> -t /opt/homebrew/bin/tmux attach -t <name>`. Then stop: do no
    further work in the laptop session, or both copies edit the same branch. The laptop session
    cannot kill itself; tell the user to close it and never resume it locally.
+6. **When the server is unreachable.** `ssh <host>` timing out (`Operation timed out`) or the
+   Tailscale SOCKS route down (`nc: connection failed, SOCKS error 1`) is a network fact, not a
+   script bug: `tailscale status` can still list the peer as `active` while `tailscale ping` gets
+   no reply (the Mac slept, or the route died). Do not start the move; report it and retry once
+   `ssh -o BatchMode=yes <host> hostname` answers.
 
 ## Facts the script relies on
 
@@ -73,3 +80,5 @@ from `origin` when absent). The tmux session defaults to `omp-<worktree dir>`.
   `.<name>.jsonl.lock.os` files stay behind after omp exits, so they prove nothing.
 - Nothing is pushed: branches travel in a git bundle. Ignored files (build caches, `target/`,
   `node_modules/`, coverage) are not copied; the server rebuilds them.
+- `probe` and `status` are read-only and safe to repeat. Run `move` exactly once per hand-off: a
+  second run is a second copy, and both sessions then edit the same branch.
