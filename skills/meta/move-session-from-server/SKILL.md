@@ -41,6 +41,8 @@ mirrors the server's under the laptop home: a worktree stays a worktree of the s
      wants it stopped now, attach to it first and ask it to stop and save its state.
    - a laptop omp holds the transcript: that session must be closed first, or the two diverge.
    - laptop worktree on another branch, or a diverged branch: ask the user.
+   - no live session matches `--session`: `list` shows the stopped ones too; pass the exact stem or
+     transcript path from it.
 3. **Hand-off note** (optional) to a temp file: what the user wants next, anything the server
    session saved that matters. Server state files it wrote under `/tmp` or elsewhere travel with
    `--extra <server path>` (`~/` means the server home); text files get the server home rewritten.
@@ -57,6 +59,9 @@ mirrors the server's under the laptop home: a worktree stays a worktree of the s
    command. Do not resume the pulled session from inside the agent's own shell: omp kills every
    process carrying the agent's session variables when that agent session ends; the script's tmux
    launch strips them.
+6. **When the server is unreachable.** A timed-out ssh or a dead SOCKS route is a network fact,
+   not a script bug (see `move-session-to-server` step 6). `pull` needs the server; `list` and
+   `probe` fail the same way. Report it and retry once the server answers.
 
 ## Facts the script relies on
 
@@ -68,3 +73,7 @@ mirrors the server's under the laptop home: a worktree stays a worktree of the s
   machines. Paths inside the transcript keep the server home; the resume prompt says so.
 - A non-interactive ssh shell on the server has no Homebrew on `PATH`; every server command exports
   it first. Files travel by `tar` over ssh, so neither side needs a matching rsync.
+- The pull is destructive on the server (it stops that omp) but read-only on the laptop until the
+  transcript is replaced, where the older copy is backed up first. Run `pull` once; a second run
+  after the server omp is gone has nothing to stop and will refuse a stopped session unless you
+  pass it explicitly.
