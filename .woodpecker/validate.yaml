@@ -1,0 +1,28 @@
+# The gate on every pull request and on each push to main: the catalog validator, a discovery smoke test and a
+# cross-agent install. Replaces .github/workflows/validate.yml (its `workflow_call` entry point had no caller in
+# spare-cycles). node:22-bookworm has git and bash (Woodpecker runs commands with /bin/sh, so the bash-only gates are
+# scripts); `npx -y skills` downloads the skills CLI, so the agents need network.
+when:
+  - event: pull_request
+  - event: push
+    branch: main
+  - event: manual
+
+variables:
+  - &node_image "node:22-bookworm"
+
+steps:
+  - name: validate the catalog
+    image: *node_image
+    commands:
+      - node scripts/validate.mjs --root .
+
+  - name: discovery smoke test
+    image: *node_image
+    commands:
+      - bash .woodpecker/scripts/discovery-smoke.sh
+
+  - name: portability install
+    image: *node_image
+    commands:
+      - bash .woodpecker/scripts/portability-install.sh
