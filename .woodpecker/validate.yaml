@@ -1,6 +1,7 @@
 # The gate on every pull request and on each push to main: the catalog validator, a discovery smoke test and a
 # cross-agent install. Replaces .github/workflows/validate.yml (its `workflow_call` entry point had no caller in
-# spare-cycles). node:22-bookworm has git; `npx -y skills` downloads the skills CLI, so the agents need network.
+# spare-cycles). node:22-bookworm has git and bash (Woodpecker runs commands with /bin/sh, so the bash-only gates are
+# scripts); `npx -y skills` downloads the skills CLI, so the agents need network.
 when:
   - event: pull_request
   - event: push
@@ -16,40 +17,12 @@ steps:
     commands:
       - node scripts/validate.mjs --root .
 
-  # Guards against a layout change the validator cannot see: the CLI must still discover every skill from the repo
-  # root, and skip none of them.
   - name: discovery smoke test
     image: *node_image
     commands:
-      - |-
-        set -euo pipefail
-        expected=$(find skills -name SKILL.md | wc -l)
-        out=$(npx -y skills add . -l 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g')
-        echo "$out"
-        if grep -q 'Skipped' <<<"$out"; then
-          echo "FATAL: the skills CLI skipped at least one skill"
-          exit 1
-        fi
-        if ! grep -q "Found $expected skills" <<<"$out"; then
-          echo "FATAL: expected $expected skills, the CLI reported otherwise"
-          exit 1
-        fi
+      - bash .woodpecker/scripts/discovery-smoke.sh
 
-  # Proves the portability claim rather than asserting it: the whole catalog must install for every one of these
-  # agents, none of which it is written against.
   - name: portability install
     image: *node_image
     commands:
-      - |-
-        set -euo pipefail
-        expected=$(find skills -name SKILL.md | wc -l)
-        work=$(mktemp -d)
-        git -C "$work" init -q .
-        out=$(cd "$work" && npx -y skills add "$CI_WORKSPACE" \
-                -a codex -a cursor -a opencode -a gemini-cli -s '*' -y 2>&1 \
-              | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g')
-        echo "$out"
-        if ! grep -q "Installed $expected skills" <<<"$out"; then
-          echo "FATAL: not every skill installed for one of the portability targets"
-          exit 1
-        fi
+      - bash .woodpecker/scripts/portability-install.sh
