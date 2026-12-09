@@ -97,7 +97,7 @@ committed to this public repo, so the secrets are only as safe as the age key.
 |------|------|
 | Portability contract, install, catalog | `README.md` |
 | Every rule the validator enforces | `scripts/validate.mjs` |
-| CI: discovery smoke test and cross-agent install | `.github/workflows/validate.yml` |
+| CI: validator, discovery smoke test and cross-agent install (Woodpecker) | `.woodpecker/validate.yaml` |
 | Which skill depends on which | `dependencies.md` |
 | Working papers for `assess-true-quality` | `docs/` |
 | MCP server list and SOPS store | `mcp/` |
