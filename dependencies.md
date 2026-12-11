@@ -24,8 +24,8 @@ flowchart LR
 ```
 
 The pipeline skills (`do`, `feature`, `campaign`, `bugfix`, `research`, `sanitize`) live in
-`Les-Sherpas/agent-skills` and call skills from here (`write-plan`, `harden-plan`, `execute-plan`,
-`brainstorm-design`, `debug-systematically`, `scan-code-quality`, `refine-document`,
+`Les-Sherpas/agent-skills` and call skills from here (`write-plan`, `harden-plan`,
+`debug-systematically`, `scan-code-quality`, `refine-document`,
 `fact-check-document` and every `<language>-practices`); their map is in that repo's
 `dependencies.md`.
 
