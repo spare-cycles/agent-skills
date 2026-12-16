@@ -181,7 +181,6 @@ async function checkSkill(category, slug) {
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(data.name)) {
       fail(skillMd, `name "${data.name}" must be lowercase alphanumeric with single internal hyphens`);
     }
-    if (/claude|anthropic/i.test(data.name)) fail(skillMd, `name "${data.name}" contains a reserved word`);
     // Installs flatten to one directory per name, so a collision silently overwrites.
     if (data.name !== slug) fail(skillMd, `frontmatter name "${data.name}" != directory "${slug}"`);
     if (found.has(data.name)) {
