@@ -111,7 +111,8 @@ tmux_session_of $$                          # your tmux session; fails outside t
 2. Find the group: `cmux workspace-group list --json`, the one whose `name` is `<TAG>`. None:
    `cmux workspace-group create --name <TAG> --from <your-ws> --idempotency-key orchestrate-<topic> --json`.
    The first `--from` workspace is the anchor, so the group header is your own row. Note its `ref`
-   (`workspace_group:N`).
+   (`workspace_group:N`). Found but your workspace is not in it (after a move or a restart):
+   `cmux workspace-group add --group <group-ref> --workspace <your-ws>`.
 3. Another live `<TAG>: MAIN` workspace in the group means a second orchestrator: stop and tell the
    user.
 
