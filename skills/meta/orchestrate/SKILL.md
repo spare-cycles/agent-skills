@@ -56,7 +56,7 @@ only job is to attach to that tmux session.
   tmux_session_of() {  # tmux session running pid $1; fails when it runs outside tmux
     local p=$1 s
     while [ "${p:-1}" -gt 1 ]; do
-      s=$(tmux list-panes -a -F '#{pane_pid} #{session_name}' 2>/dev/null | awk -v p="$p" '$1 == p { print $2; exit }')
+      s=$(tmux list-panes -a -F '#{pane_pid} #{session_name}' 2>/dev/null | awk -v p="$p" '$1 == p { sub(/^[0-9]+ /, ""); print; exit }')
       [ -n "$s" ] && { echo "$s"; return; }
       p=$(ps -o ppid= -p "$p" | tr -d ' ')
     done
@@ -77,25 +77,37 @@ only job is to attach to that tmux session.
   The `surface` row ties that surface to a pane, the `pane` row ties the pane to a workspace. No
   client: no workspace shows the agent; reattach one with
   `cmux workspace create --name "<TAG>: <task>" --command "tmux attach -t '=<name>'" --focus false`.
+- **cmux's caller is wrong inside tmux**: a pane inherits `$CMUX_WORKSPACE_ID` and
+  `$CMUX_SURFACE_ID` from the shell that started the tmux server, so `cmux identify` and every cmux
+  command's default workspace name that shell's surface. Always pass `--workspace`, `--group` or
+  `--surface` explicitly, and find your own workspace with the client route above.
 - **Moving an omp into tmux**: `tmuxize <sessionId> <name>` stops it (SIGTERM), resumes it in a new
   tmux session and attaches. The turn in flight is lost, so only with the user's agreement. It
   refuses the session running the shell it is called from and attaches in its own terminal, so run
   it as a new workspace's command:
-  `cmux workspace create --name "<TAG>: <task>" --command "tmuxize <sessionId> <name>" --focus false`,
-  then close the old workspace (`cmux workspace close <old-ws> --force`).
+  `cmux workspace create --group <group-ref> --name "<TAG>: <task>" --command "tmuxize <sessionId> <name>" --focus false`,
+  then close the old workspace (`cmux workspace close <old-ws> --force`). The moved omp has a new
+  pid, a child of the pane's shell: `pgrep -P "$(tmux list-panes -t =<name> -F '#{pane_pid}')" omp`.
+  Update its ledger row (pid, tmux session, workspace).
 
 ## 1. Take the seat
 
 ```sh
 export CMUX_QUIET=1                         # silences cmux deprecation notices
-cmux identify --json                        # caller.workspace_ref = your workspace
 echo "$$ $PI_SESSION_ID"                    # your omp pid and session id (bash runs inside omp)
+tmux_session_of $$                          # your tmux session; fails outside tmux (step 0)
 ```
 
-0. Check you run inside tmux: `tmux_session_of <your-pid>`. It fails: tell the user, who runs
-   `tmuxize <your-sessionId> <topic>-main` from another terminal (you cannot move yourself: it kills
-   this turn). Carry on meanwhile; after the move you resume from the ledger.
-1. Rename your workspace: `cmux workspace rename <your-ws> --title "<TAG>: MAIN"`.
+0. Outside tmux, move first and do nothing else: introductions and briefs carry your pid, which the
+   move changes. Your workspace is the surface of your `omp` row in
+   `cmux top --all --processes --format tsv`. Tell the user and, on their yes, run
+   `cmux workspace create --name "<TAG>: MAIN" --command "tmuxize $PI_SESSION_ID <topic>-main" --focus false`
+   (tmuxize stops you, so this ends your turn; the user closes the old workspace). The resumed
+   session rereads the ledger, takes the seat again, and writes its new `agent://<pid>` to every
+   agent already in the ledger.
+1. Find your workspace through your tmux client (see
+   [Every agent runs inside tmux](#every-agent-runs-inside-tmux)), then rename it:
+   `cmux workspace rename <your-ws> --title "<TAG>: MAIN"`.
 2. Find the group: `cmux workspace-group list --json`, the one whose `name` is `<TAG>`. None:
    `cmux workspace-group create --name <TAG> --from <your-ws> --idempotency-key orchestrate-<topic> --json`.
    The first `--from` workspace is the anchor, so the group header is your own row. Note its `ref`
