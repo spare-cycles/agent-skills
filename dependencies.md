@@ -29,5 +29,8 @@ The pipeline skills (`do`, `feature`, `campaign`, `bugfix`, `research`, `sanitiz
 `fact-check-document` and every `<language>-practices`); their map is in that repo's
 `dependencies.md`.
 
+`orchestrate` briefs the agents it spawns to use `feature` or `bugfix` from that repo, and releases
+through a release skill such as `ship-production` when the repo has one; it runs without them.
+
 The Minecraft skills (`answer-minecraft`, `answer-create-mod`) live in `spare-cycles/copain-skills`;
 `answer-minecraft` points to `cite-or-refuse` from here for sourcing discipline on other topics.
