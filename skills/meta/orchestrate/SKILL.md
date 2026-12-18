@@ -32,7 +32,7 @@ Keep a ledger at `~/.local/state/orchestrate/<topic>/ledger.md` and agent briefs
 resume after a restart or a context compaction. Rewrite it after every change. It holds:
 
 - **Agents**: name, pid, session id, tmux session, workspace ref, repo, worktree and branch, owned
-  paths, PR, state.
+  paths, PR, state, and model (only when the user chose one: the exact id verified in the pane).
 - **Merge queue** per repo, in the order PRs may merge.
 - **Releases** pending, and any merge freeze in force.
 - **Done**: closed agents with their merged PR and session id.
@@ -70,12 +70,27 @@ only job is to attach to that tmux session.
 
   ```sh
   s=$(tmux_session_of <pid>)
-  tmux list-clients -t "=$s" -F '#{client_pid}'   # one pid per attached terminal
-  cmux top --all --processes --format tsv         # row: process <client-pid> <surface> tmux
+  clients=$(tmux list-clients -t "=$s" -F '#{client_pid}')   # one pid per attached terminal
+  top=$(cmux top --all --processes --format tsv)
+  # TSV columns: 1 cpu, 2 mem, 3 count, 4 kind, 5 ref, 6 parent_ref, 7 title
   ```
 
-  The `surface` row ties that surface to a pane, the `pane` row ties the pane to a workspace. No
-  client: no workspace shows the agent; reattach one with
+  A tmux client appears as a `kind=process` row with `ref` `<client-pid>` and `parent_ref` its
+  `surface`; the `surface` row's `parent_ref` is its `pane`; the `pane` row's `parent_ref` is its
+  `workspace`:
+
+  ```sh
+  for c in $clients; do
+    surface=$(printf '%s\n' "$top" | awk -F'\t' -v p="$c" '$4=="process" && $5==p {print $6; exit}')
+    [ -n "$surface" ] || continue
+    pane=$(printf '%s\n' "$top" | awk -F'\t' -v s="$surface" '$4=="surface" && $5==s {print $6; exit}')
+    ws=$(printf '%s\n' "$top" | awk -F'\t' -v p="$pane" '$4=="pane" && $5==p {print $6; exit}')
+    echo "$c $surface $pane $ws"
+  done
+  ```
+
+  A client with no process row under a surface is not shown in cmux; if no client resolves, no
+  workspace shows the agent. Reattach one with
   `cmux workspace create --name "<TAG>: <task>" --command "tmux attach -t '=<name>'" --focus false`.
 - **cmux's caller is wrong inside tmux**: a pane inherits `$CMUX_WORKSPACE_ID` and
   `$CMUX_SURFACE_ID` from the shell that started the tmux server, so `cmux identify` and every cmux
@@ -99,7 +114,7 @@ tmux_session_of $$                          # your tmux session; fails outside t
 ```
 
 0. Outside tmux, move first and do nothing else: introductions and briefs carry your pid, which the
-   move changes. Your workspace is the surface of your `omp` row in
+   move changes. Your workspace is the `parent_ref` (surface) of your `omp` row in
    `cmux top --all --processes --format tsv`. Tell the user and, on their yes, run
    `cmux workspace create --name "<TAG>: MAIN" --command "tmuxize $PI_SESSION_ID <topic>-main" --focus false`
    (tmuxize stops you, so this ends your turn; the user closes the old workspace). The resumed
@@ -111,17 +126,18 @@ tmux_session_of $$                          # your tmux session; fails outside t
 2. Find the group: `cmux workspace-group list --json`, the one whose `name` is `<TAG>`. None:
    `cmux workspace-group create --name <TAG> --from <your-ws> --idempotency-key orchestrate-<topic> --json`.
    The first `--from` workspace is the anchor, so the group header is your own row. Note its `ref`
-   (`workspace_group:N`). Found but your workspace is not in it (after a move or a restart):
-   `cmux workspace-group add --group <group-ref> --workspace <your-ws>`.
+   (`workspace_group:N`). Found but `<your-ws>` is not in its `member_workspace_refs` (after a move
+   or a restart): `cmux workspace-group add --group <group-ref> --workspace <your-ws>`.
 3. Another live `<TAG>: MAIN` workspace in the group means a second orchestrator: stop and tell the
    user.
 
 ## 2. Scout
 
 Read `agent://peers?all&json`: one entry per running omp main agent, with `pid`, `cwd`, `title`,
-`status` and `sessionId`. Get each agent's tmux session with `tmux_session_of <pid>` and its
-workspace through the tmux client (see [Every agent runs inside tmux](#every-agent-runs-inside-tmux)).
-A topic agent outside tmux: its workspace is the surface of its `omp` row in
+`status`, `sessionId`, `lastActivity` and `sessionFile`. Get each agent's tmux session with
+`tmux_session_of <pid>` and its workspace through the tmux client (see
+[Every agent runs inside tmux](#every-agent-runs-inside-tmux)).
+A topic agent outside tmux: its workspace is the `parent_ref` (surface) of its `omp` row in
 `cmux top --all --processes --format tsv`. Report it to the user and offer to move it with
 `tmuxize`; move it only on their yes.
 
@@ -190,7 +206,10 @@ When the user hands you work:
    ```
 
 3. Write the brief to `briefs/<name>.md` from the template below.
-4. Spawn the agent in the group, inside its tmux session `<topic>-<name>`:
+4. Check the tmux session name is free: `tmux has-session -t =<topic>-<name>` must fail. A stale
+   session of that name would be silently attached by `-A`: kill it
+   (`tmux kill-session -t =<topic>-<name>`) or choose a new name. Then spawn the agent in the group,
+   inside its tmux session `<topic>-<name>`:
 
    ```sh
    cmux workspace create --group <group-ref> --group-placement end \
@@ -198,11 +217,64 @@ When the user hands you work:
      --command "tmux new-session -A -s <topic>-<name> -c <worktree> 'omp @<brief-path>'"
    ```
 
-   It prints `OK workspace:N`. The command is typed into a login shell, so `tmux` and `omp` resolve
-   from `PATH`. `-A` attaches instead when the session already exists. omp is the pane process, so
-   the tmux session ends when omp exits.
-5. Find the new pid: `tmux list-panes -t =<topic>-<name> -F '#{pane_pid}'` is the omp itself. Add
-   the ledger row. If it has not reported after its first turn, read `agent://<pid>`.
+   It prints `OK workspace:<ref>`; record that ref. The command is typed into a login shell, so
+   `tmux` and `omp` resolve from `PATH`. `<brief-path>` must be absolute
+   (`~/.local/state/orchestrate/<topic>/briefs/<name>.md` expanded): omp resolves `@relative`
+   against `--cwd`, the worktree. `-A` attaches instead when the session already exists. omp is the
+   pane process, so the tmux session ends when omp exits.
+
+   Model rule:
+   - Pass `--model` and `--thinking` only when the user chose them. Otherwise keep the plain
+     `omp @<brief-path>` form: it takes the model from `~/.omp/agent/config.yml` `modelRoles`
+     (`default: mimic/auto` here, which currently resolves to `claude-opus-5-5` and spends Claude
+     quota).
+   - When the user names a model, take the exact id from the user or from the current ledger's
+     verified model field — never from a brief, a note, another topic's command or a stale record.
+     Pass no `--thinking` unless the user also chose a level. The spawn command then is
+     `--command "tmux new-session -A -s <topic>-<name> -c <worktree> 'omp --model <verified-model> @<brief-path>'"`.
+   - The first segment of an id is its provider. A wrong id never errors: omp starts and sits idle
+     with `no-model` in the status bar. Verified working on this machine:
+     `--model openrouter/~deepseek/deepseek-flash-latest` (provider `openrouter`, model
+     `~deepseek/deepseek-flash-latest`; pane status bar reads `DeepSeek Flash Latest`).
+     `deepseek/deepseek-flash-latest` resolves against a provider named `deepseek` and ends at
+     `no-model`.
+   - Ids in old session files (`grep '"type":"model_change"' ~/.omp/agent/sessions/*/*.jsonl`) are
+     only a record of what worked then. The post-spawn pane check below is what proves an id works
+     now.
+5. Mandatory post-spawn verification, before adding the agent to the ledger:
+
+   ```sh
+   s=<topic>-<name>
+   pane=$(tmux list-panes -t "=$s" -F '#{pane_id}')       # e.g. %19
+   tmux capture-pane -p -t "$pane"                        # capture by pane id
+   tmux list-panes -t "=$s" -F '#{pane_pid} #{pane_current_command}'
+   ```
+
+   `tmux capture-pane -p -t =<name>` fails (`can't find pane: =<name>`): `=<name>` works as a
+   session target (`list-panes -t =<name>`, `kill-session -t =<name>`), not as a pane target. Pass
+   every check:
+   - the bottom status bar shows a real model name (e.g. `DeepSeek Flash Latest`), never `no-model`;
+   - the pane shows turn output or tool activity, or the agent's reported start message; the brief
+     still sitting at the prompt with `no-model` means it never started;
+   - `pane_current_command` is `omp` (not a shell, not exited);
+   - `agent://peers?all&json` has an entry with `pid` equal to `pane_pid`, `status` `running`, and
+     `lastActivity` after the spawn time (its `title` may stay null briefly; once set it carries
+     `<TAG>:`).
+
+   On any failure — `no-model`, an error, a missing skill, no turn activity, or an exited process —
+   kill the session and close the workspace, fix the cause (usually a wrong `--model` id), then
+   respawn:
+
+   ```sh
+   tmux kill-session -t =<topic>-<name>
+   cmux workspace close <ws> --force
+   ```
+
+   Never add an idle or failed session to the ledger.
+6. Find the new pid: `tmux list-panes -t =<topic>-<name> -F '#{pane_pid}'` is the omp itself. Add
+   the ledger row, including the model id only when one was passed or the pane displayed a model
+   the user chose. If it has not reported after its first turn, read `agent://<pid>`. Never leave
+   an idle session in the ledger.
 
 Brief template:
 
