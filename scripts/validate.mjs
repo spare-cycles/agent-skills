@@ -17,6 +17,12 @@
 // --root checks another catalog instead of this one. --also loads a second catalog's skill
 // names without checking it: both install into one flat store, so a name in both is an error.
 //
+// A tracked .claude-plugin/marketplace.json lists each skill as its own Claude Code plugin, so the skills are
+// installable without the skills CLI. Claude Code reads that file at install time and nothing else cross-checks it
+// against the tree: a skill added without an entry is silently not installable that way, and an entry whose
+// source drifted fails only on someone's machine. A skill folder holding a top-level directory Claude Code treats
+// as a plugin component (hooks, agents, ...) would also start loading it as one, so those names are refused.
+//
 // Only files git tracks are checked, since only those ship: `git add` a new file to have it checked.
 
 import { readdir, readFile, stat } from 'node:fs/promises';
@@ -379,6 +385,84 @@ function checkGates(skillMd, body) {
   }
 }
 
+// ---- Claude Code plugin marketplace: one entry per skill, no manifest keys that change what loads ----
+const MARKETPLACE = '.claude-plugin/marketplace.json';
+const PLUGIN_JSON = '.claude-plugin/plugin.json';
+// Claude Code refuses these marketplace names (agent-skills among them, hence the spare-cycles- prefix).
+const RESERVED_MARKETPLACE_NAMES = new Set([
+  'claude-code-marketplace', 'claude-code-plugins', 'claude-plugins-official', 'anthropic-marketplace',
+  'anthropic-plugins', 'agent-skills', 'knowledge-work-plugins', 'life-sciences',
+]);
+// version would pin an entry to a stale copy (the commit is the version); the rest add components or change how
+// the entry loads.
+const FORBIDDEN_ENTRY_KEYS = [
+  'version', 'strict', 'skills', 'commands', 'agents', 'hooks', 'mcpServers', 'lspServers', 'outputStyles',
+  'workflows', 'experimental',
+];
+// Top-level names inside a skill folder that Claude Code would load as plugin components.
+const COMPONENT_NAMES = [
+  'agents', 'commands', 'hooks', 'bin', 'output-styles', 'workflows', 'themes', 'monitors', '.mcp.json',
+  '.lsp.json', 'settings.json',
+];
+
+function trackedRepoFiles(...paths) {
+  return execFileSync('git', ['-C', ROOT, 'ls-files', '-z', '--', ...paths], { encoding: 'utf-8' })
+    .split('\0')
+    .filter(Boolean);
+}
+
+async function checkMarketplace(skillDirs) {
+  const manifest = join(ROOT, MARKETPLACE);
+  if (trackedRepoFiles(PLUGIN_JSON).length) {
+    fail(join(ROOT, PLUGIN_JSON), 'a root plugin.json would make the whole repository one plugin next to the per-skill entries');
+  }
+  let json;
+  try {
+    json = JSON.parse(await readFile(manifest, 'utf-8'));
+  } catch (e) {
+    return fail(manifest, `not valid JSON: ${e.message}`);
+  }
+  if (typeof json.owner?.name !== 'string' || !json.owner.name.trim()) fail(manifest, 'owner.name must be a non-empty string');
+  if (typeof json.name !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(json.name)) {
+    fail(manifest, `name "${json.name}" must be lowercase alphanumeric with single internal hyphens`);
+  } else if (RESERVED_MARKETPLACE_NAMES.has(json.name)) {
+    fail(manifest, `name "${json.name}" is reserved by Claude Code`);
+  }
+  const plugins = Array.isArray(json.plugins) ? json.plugins : [];
+  if (!Array.isArray(json.plugins)) fail(manifest, '`plugins` must be an array');
+
+  const names = new Set(plugins.map((p) => p?.name));
+  const matched = new Map(); // skill dir -> entries pointing at it
+  for (const entry of plugins) {
+    const label = `entry "${entry?.name}"`;
+    for (const key of FORBIDDEN_ENTRY_KEYS) {
+      if (entry && key in entry) fail(manifest, `${label} sets \`${key}\`, which this catalog never uses`);
+    }
+    const dir = skillDirs.find((d) => `./${d.rel}` === entry?.source);
+    if (!dir) {
+      fail(manifest, `${label} has source "${entry?.source}", which is not a tracked skill folder`);
+      continue;
+    }
+    if (entry.name !== dir.slug) fail(manifest, `${label} must be named "${dir.slug}" after its folder ${dir.rel}`);
+    if (entry.category !== dir.category) fail(manifest, `${label} has category "${entry.category}", expected "${dir.category}"`);
+    matched.set(dir.rel, (matched.get(dir.rel) ?? 0) + 1);
+    for (const dep of entry.dependencies ?? []) {
+      const depName = typeof dep === 'string' ? dep : dep?.name;
+      if (!names.has(depName)) fail(manifest, `${label} depends on "${depName}", which has no entry`);
+    }
+  }
+  for (const dir of skillDirs) {
+    const n = matched.get(dir.rel) ?? 0;
+    if (n !== 1) fail(manifest, `skill "${dir.slug}" has ${n} entries with source ./${dir.rel}, expected exactly one`);
+    for (const f of TRACKED) {
+      const inner = relative(join(ROOT, dir.rel), f).split(sep);
+      if (!inner[0].startsWith('..') && COMPONENT_NAMES.includes(inner[0])) {
+        fail(f, `skill "${dir.slug}" holds top-level \`${inner[0]}\`, which Claude Code would load as a plugin component`);
+      }
+    }
+  }
+}
+
 async function main() {
   // skills/<category>/<slug>/…: the tree as git tracks it, never the working directory's.
   const parts = TRACKED.map((f) => relative(SKILLS, f).split(sep)).filter((p) => p.length >= 3);
@@ -404,6 +488,13 @@ async function main() {
   for (const category of categories.filter((c) => CATEGORIES.includes(c))) {
     const slugs = [...new Set(parts.filter((p) => p[0] === category).map((p) => p[1]))];
     for (const slug of slugs) await checkSkill(category, slug);
+  }
+
+  if (trackedRepoFiles(MARKETPLACE).length) {
+    const skillDirs = [...new Set(parts.map((p) => p.slice(0, 2).join('/')))]
+      .filter((d) => CATEGORIES.includes(d.split('/')[0]))
+      .map((d) => ({ rel: `skills/${d}`, category: d.split('/')[0], slug: d.split('/')[1] }));
+    await checkMarketplace(skillDirs);
   }
 
   for (const w of warnings) console.warn(`  ! ${w}`);

@@ -30,6 +30,8 @@ no global skills directory, and fails once per skill. The install copies into
 
 - Categories are the ones in `CATEGORIES` in `scripts/validate.mjs`; adding one means editing that
   list.
+- Adding, renaming or moving a skill means editing its entry in `.claude-plugin/marketplace.json`; the
+  validator fails until each skill has exactly one entry whose `name`, `source` and `category` match.
 - `name`: 1–64 chars, lowercase alphanumerics with single internal hyphens, matching its directory,
   unique across the catalog, and free of `claude` and `anthropic`.
 - `description`: 1–1024 chars, no XML tags, third person. `compatibility`, if present, ≤500 chars.
@@ -99,5 +101,6 @@ committed to this public repo, so the secrets are only as safe as the age key.
 | Every rule the validator enforces | `scripts/validate.mjs` |
 | CI: validator, discovery smoke test and cross-agent install (Woodpecker) | `.woodpecker/validate.yaml` |
 | Which skill depends on which | `dependencies.md` |
+| Claude Code plugin marketplace, one entry per skill | `.claude-plugin/marketplace.json` |
 | Working papers for `assess-true-quality` | `docs/` |
 | MCP server list and SOPS store | `mcp/` |
