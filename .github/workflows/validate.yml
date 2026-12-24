@@ -1,0 +1,32 @@
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Validate the catalog
+        run: node scripts/validate.mjs --root .
+
+      - name: Discovery smoke test
+        run: bash .github/scripts/discovery-smoke.sh
+
+      - name: Portability install
+        run: bash .github/scripts/portability-install.sh
+
+      # Claude Code's own check of .claude-plugin/marketplace.json; `plugin validate` needs no sign-in.
+      - name: Plugin marketplace
+        run: npx -y @anthropic-ai/claude-code plugin validate .

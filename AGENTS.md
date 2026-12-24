@@ -99,7 +99,7 @@ committed to this public repo, so the secrets are only as safe as the age key.
 |------|------|
 | Portability contract, install, catalog | `README.md` |
 | Every rule the validator enforces | `scripts/validate.mjs` |
-| CI: validator, discovery smoke test, cross-agent install and plugin marketplace validation (Woodpecker) | `.woodpecker/validate.yaml` |
+| CI: validator, discovery smoke test, cross-agent install and plugin marketplace validation (GitHub Actions) | `.github/workflows/validate.yml` |
 | Which skill depends on which | `dependencies.md` |
 | Claude Code plugin marketplace, one entry per skill | `.claude-plugin/marketplace.json` |
 | Working papers for `assess-true-quality` | `docs/` |
