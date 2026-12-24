@@ -390,8 +390,9 @@ const MARKETPLACE = '.claude-plugin/marketplace.json';
 const PLUGIN_JSON = '.claude-plugin/plugin.json';
 // The install id in the README (`<skill>@spare-cycles-agent-skills`); agent-skills alone is reserved by Claude Code.
 const MARKETPLACE_NAME = 'spare-cycles-agent-skills';
-// version would pin an entry to a stale copy (the commit is the version); every other field either adds components
-// or changes how the entry loads, so entries may carry only these.
+// Entries keep only what one skill per plugin and commit-based updates need: version would pin an entry to a stale
+// copy (the commit is the version), and the component keys would add components. Display-only fields such as
+// description are left out on purpose, not because they change loading.
 const ENTRY_KEYS = new Set(['name', 'source', 'category', 'dependencies']);
 // Top-level names inside a skill folder that Claude Code would load as plugin components, or that would replace
 // root-skill discovery (skills/) or the manifest (.claude-plugin/).
@@ -408,7 +409,7 @@ function trackedRepoFiles(...paths) {
 
 async function checkMarketplace(skillDirs) {
   const manifest = join(ROOT, MARKETPLACE);
-  if (trackedRepoFiles(PLUGIN_JSON).length) {
+  if (trackedRepoFiles(`:(icase)${PLUGIN_JSON}`).length) {
     fail(join(ROOT, PLUGIN_JSON), 'a root plugin.json would make the whole repository one plugin next to the per-skill entries');
   }
   let json;
@@ -465,7 +466,7 @@ async function checkMarketplace(skillDirs) {
     if (n !== 1) fail(manifest, `skill "${dir.slug}" has ${n} entries with source ./${dir.rel}, expected exactly one`);
     for (const f of TRACKED) {
       const inner = relative(join(ROOT, dir.rel), f).split(sep);
-      if (!inner[0].startsWith('..') && COMPONENT_NAMES.includes(inner[0])) {
+      if (!inner[0].startsWith('..') && COMPONENT_NAMES.includes(inner[0].toLowerCase())) {
         fail(f, `skill "${dir.slug}" holds top-level \`${inner[0]}\`, which Claude Code would load as a plugin component`);
       }
     }
