@@ -11,7 +11,7 @@ format, one directory per skill at `skills/<category>/<skill>/SKILL.md`. The rep
   needs at runtime.
 - Every `SKILL.md` lives at `skills/<category>/<skill>/SKILL.md`. The CLI also installs any
   `SKILL.md` sitting directly inside a repo subdirectory, so a stray copy outside `skills/` ships
-  as a skill. To retire a skill, delete it; git history is the archive.
+  as a skill. To retire a skill, delete it and its `.claude-plugin/marketplace.json` entry; git history is the archive.
 - Never commit a plaintext secret. See [Secrets](#secrets).
 
 ## Commands
@@ -99,7 +99,7 @@ committed to this public repo, so the secrets are only as safe as the age key.
 |------|------|
 | Portability contract, install, catalog | `README.md` |
 | Every rule the validator enforces | `scripts/validate.mjs` |
-| CI: validator, discovery smoke test and cross-agent install (Woodpecker) | `.woodpecker/validate.yaml` |
+| CI: validator, discovery smoke test, cross-agent install and plugin marketplace validation (Woodpecker) | `.woodpecker/validate.yaml` |
 | Which skill depends on which | `dependencies.md` |
 | Claude Code plugin marketplace, one entry per skill | `.claude-plugin/marketplace.json` |
 | Working papers for `assess-true-quality` | `docs/` |

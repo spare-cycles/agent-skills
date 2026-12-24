@@ -388,21 +388,16 @@ function checkGates(skillMd, body) {
 // ---- Claude Code plugin marketplace: one entry per skill, no manifest keys that change what loads ----
 const MARKETPLACE = '.claude-plugin/marketplace.json';
 const PLUGIN_JSON = '.claude-plugin/plugin.json';
-// Claude Code refuses these marketplace names (agent-skills among them, hence the spare-cycles- prefix).
-const RESERVED_MARKETPLACE_NAMES = new Set([
-  'claude-code-marketplace', 'claude-code-plugins', 'claude-plugins-official', 'anthropic-marketplace',
-  'anthropic-plugins', 'agent-skills', 'knowledge-work-plugins', 'life-sciences',
-]);
-// version would pin an entry to a stale copy (the commit is the version); the rest add components or change how
-// the entry loads.
-const FORBIDDEN_ENTRY_KEYS = [
-  'version', 'strict', 'skills', 'commands', 'agents', 'hooks', 'mcpServers', 'lspServers', 'outputStyles',
-  'workflows', 'experimental',
-];
-// Top-level names inside a skill folder that Claude Code would load as plugin components.
+// The install id in the README (`<skill>@spare-cycles-agent-skills`); agent-skills alone is reserved by Claude Code.
+const MARKETPLACE_NAME = 'spare-cycles-agent-skills';
+// version would pin an entry to a stale copy (the commit is the version); every other field either adds components
+// or changes how the entry loads, so entries may carry only these.
+const ENTRY_KEYS = new Set(['name', 'source', 'category', 'dependencies']);
+// Top-level names inside a skill folder that Claude Code would load as plugin components, or that would replace
+// root-skill discovery (skills/) or the manifest (.claude-plugin/).
 const COMPONENT_NAMES = [
   'agents', 'commands', 'hooks', 'bin', 'output-styles', 'workflows', 'themes', 'monitors', '.mcp.json',
-  '.lsp.json', 'settings.json',
+  '.lsp.json', 'settings.json', 'skills', '.claude-plugin',
 ];
 
 function trackedRepoFiles(...paths) {
@@ -422,33 +417,47 @@ async function checkMarketplace(skillDirs) {
   } catch (e) {
     return fail(manifest, `not valid JSON: ${e.message}`);
   }
-  if (typeof json.owner?.name !== 'string' || !json.owner.name.trim()) fail(manifest, 'owner.name must be a non-empty string');
-  if (typeof json.name !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(json.name)) {
-    fail(manifest, `name "${json.name}" must be lowercase alphanumeric with single internal hyphens`);
-  } else if (RESERVED_MARKETPLACE_NAMES.has(json.name)) {
-    fail(manifest, `name "${json.name}" is reserved by Claude Code`);
+  const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (!isObject(json)) return fail(manifest, 'must be a JSON object');
+  if (!isObject(json.owner) || typeof json.owner.name !== 'string' || !json.owner.name.trim()) {
+    fail(manifest, 'owner.name must be a non-empty string');
   }
-  const plugins = Array.isArray(json.plugins) ? json.plugins : [];
-  if (!Array.isArray(json.plugins)) fail(manifest, '`plugins` must be an array');
+  if (json.name !== MARKETPLACE_NAME) fail(manifest, `name must be "${MARKETPLACE_NAME}", the id the README installs from`);
+  if (!Array.isArray(json.plugins)) return fail(manifest, '`plugins` must be an array');
+  const plugins = json.plugins;
 
   const names = new Set(plugins.map((p) => p?.name));
   const matched = new Map(); // skill dir -> entries pointing at it
   for (const entry of plugins) {
-    const label = `entry "${entry?.name}"`;
-    for (const key of FORBIDDEN_ENTRY_KEYS) {
-      if (entry && key in entry) fail(manifest, `${label} sets \`${key}\`, which this catalog never uses`);
+    if (!isObject(entry)) {
+      fail(manifest, `plugins entry ${JSON.stringify(entry)} must be an object`);
+      continue;
     }
-    const dir = skillDirs.find((d) => `./${d.rel}` === entry?.source);
+    const label = `entry "${entry.name}"`;
+    for (const key of Object.keys(entry)) {
+      if (!ENTRY_KEYS.has(key)) fail(manifest, `${label} sets \`${key}\`, which this catalog never uses`);
+    }
+    const dir = skillDirs.find((d) => `./${d.rel}` === entry.source);
     if (!dir) {
-      fail(manifest, `${label} has source "${entry?.source}", which is not a tracked skill folder`);
+      fail(manifest, `${label} has source "${entry.source}", which is not a tracked skill folder`);
       continue;
     }
     if (entry.name !== dir.slug) fail(manifest, `${label} must be named "${dir.slug}" after its folder ${dir.rel}`);
     if (entry.category !== dir.category) fail(manifest, `${label} has category "${entry.category}", expected "${dir.category}"`);
     matched.set(dir.rel, (matched.get(dir.rel) ?? 0) + 1);
+    if (entry.dependencies !== undefined && !Array.isArray(entry.dependencies)) {
+      fail(manifest, `${label} \`dependencies\` must be an array`);
+      continue;
+    }
     for (const dep of entry.dependencies ?? []) {
+      // A bare name or {name, marketplace}: only this marketplace's entries are checked here, so another one is refused.
       const depName = typeof dep === 'string' ? dep : dep?.name;
-      if (!names.has(depName)) fail(manifest, `${label} depends on "${depName}", which has no entry`);
+      const depMarketplace = isObject(dep) ? dep.marketplace : undefined;
+      if (depMarketplace !== undefined && depMarketplace !== MARKETPLACE_NAME) {
+        fail(manifest, `${label} depends on "${depName}" in marketplace "${depMarketplace}", outside this catalog`);
+      } else if (!names.has(depName)) {
+        fail(manifest, `${label} depends on "${depName}", which has no entry`);
+      }
     }
   }
   for (const dir of skillDirs) {

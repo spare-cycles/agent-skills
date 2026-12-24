@@ -52,13 +52,14 @@ into this repo, so they keep getting upstream updates.
 ### As plugins
 
 `.claude-plugin/marketplace.json` lists every skill as its own Claude Code plugin, so Claude Code can
-install one skill at a time without the `skills` CLI.
+install one skill at a time without the `skills` CLI. Each plugin is a single root skill, which needs
+Claude Code 2.1.142 or later. Replace `harden-plan` with any skill name.
 
 ```sh
 claude plugin marketplace add spare-cycles/agent-skills
-claude plugin install <skill>@spare-cycles-agent-skills
+claude plugin install harden-plan@spare-cycles-agent-skills
 claude plugin marketplace update spare-cycles-agent-skills   # then:
-claude plugin update <skill>@spare-cycles-agent-skills       # or turn on the marketplace's auto-update
+claude plugin update harden-plan@spare-cycles-agent-skills   # or turn on the marketplace's auto-update
 ```
 
 Entries carry no `version`, so the commit is the version. `refine-document` and `execute-autonomously`
