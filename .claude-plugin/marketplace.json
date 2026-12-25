@@ -117,11 +117,6 @@
       "category": "meta"
     },
     {
-      "name": "orchestrate",
-      "source": "./skills/meta/orchestrate",
-      "category": "meta"
-    },
-    {
       "name": "assess-true-quality",
       "source": "./skills/research/assess-true-quality",
       "category": "research"
