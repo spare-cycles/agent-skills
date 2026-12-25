@@ -17,6 +17,8 @@
 // --root checks another catalog instead of this one. --also loads a second catalog's skill
 // names without checking it: both install into one flat store, so a name in both is an error.
 //
+// The marketplace rules below apply to this catalog alone; they are skipped under --root.
+//
 // A tracked .claude-plugin/marketplace.json lists each skill as its own Claude Code plugin, so the skills are
 // installable without the skills CLI. Claude Code reads that file at install time and nothing else cross-checks it
 // against the tree: a skill added without an entry is silently not installable that way, and an entry whose
@@ -500,7 +502,8 @@ async function main() {
     for (const slug of slugs) await checkSkill(category, slug);
   }
 
-  if (trackedRepoFiles(MARKETPLACE).length) {
+  // Marketplace rules are this catalog's own: a catalog checked with --root has its own plugin layout.
+  if (!flag('--root').length && trackedRepoFiles(MARKETPLACE).length) {
     const skillDirs = [...new Set(parts.map((p) => p.slice(0, 2).join('/')))]
       .filter((d) => CATEGORIES.includes(d.split('/')[0]))
       .map((d) => ({ rel: `skills/${d}`, category: d.split('/')[0], slug: d.split('/')[1] }));
