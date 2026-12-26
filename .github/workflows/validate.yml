@@ -19,7 +19,7 @@ jobs:
           node-version: '22'
 
       - name: Validate the catalog
-        run: node scripts/validate.mjs --root .
+        run: node scripts/validate.mjs
 
       - name: Discovery smoke test
         run: bash .github/scripts/discovery-smoke.sh
