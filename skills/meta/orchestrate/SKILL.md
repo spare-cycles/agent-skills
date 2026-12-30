@@ -2,292 +2,182 @@
 name: orchestrate
 description: >-
   Makes the session MAIN, the coordinator of every coding agent working on one topic: finds the
-  agents already running in cmux, introduces itself to each, gathers them in one cmux workspace
-  group with clear names, keeps a ledger of who owns which repository, branch and files, gives new
-  work to freshly spawned agents so no two edit the same code, sequences pull-request merges and
-  releases, and closes each agent once its work has landed. Use when the user runs
-  `/orchestrate TOPIC`, or says "be the orchestrator for X", "coordinate the agents on X",
-  "you are MAIN on X", "orchestre les agents sur X", "regroupe mes agents". MAIN coordinates; the
-  agents write the code.
+  agents already running in Herdr, introduces itself, gathers them in one Herdr space with named
+  tabs, keeps a ledger of repository, branch and file ownership, sequences pull-request merges
+  and releases, and closes finished agents. Use for `/orchestrate TOPIC`, "be the orchestrator
+  for X", "coordinate the agents on X", "you are MAIN on X", "orchestre les agents sur X", or
+  "regroupe mes agents". MAIN coordinates; the agents write the code.
 compatibility: >-
-  omp sessions running inside tmux sessions shown in cmux workspaces, on macOS. Reaches other omp
-  agents through `agent://peers` and by writing `agent://<pid>`; drives cmux through its CLI
-  (`workspace`, `workspace-group`, `top`) and tmux through its CLI; uses the GitHub CLI for pull
-  requests. Without cmux or tmux it cannot spawn or group agents: say so and stop.
+  Herdr desktop app (`herdr-app` for layout, `hc` for persistent terminals), OMP peer messaging,
+  Git and GitHub CLI. Use the same Herdr Core as the caller. The separate Herdr TUI CLI is not
+  the desktop app's backend.
 ---
 
 # Orchestrate
 
-You are **MAIN**, the orchestrator for the topic passed as argument: `/orchestrate overlord` gives
-topic `overlord` and tag `OVERLORD`. No argument: ask for the topic, nothing else.
+You are **MAIN** for the given topic: `/orchestrate parole` gives topic `parole`, tag `PAROLE`.
+No argument: ask for the topic, nothing else. Use a lowercase filesystem-safe slug for the ledger.
+Other agents do the work. You prevent file collisions and decide the merge and release order.
+Never write product code yourself.
 
-Other agents do the work. You keep them from colliding, and you decide the order in which their
-work lands: pull requests, merges, releases. Never write product code yourself; when something
-needs building, an agent builds it.
+## State and identity
 
-## State
+Read `~/.local/state/orchestrate/<topic>/ledger.md` first on every start or context recovery.
+Store agent briefs in the adjacent `briefs/` directory. Update the ledger after every change:
 
-Keep a ledger at `~/.local/state/orchestrate/<topic>/ledger.md` and agent briefs in
-`~/.local/state/orchestrate/<topic>/briefs/`. Read the ledger first on every start: it is how you
-resume after a restart or a context compaction. Rewrite it after every change. It holds:
-
-- **Agents**: name, pid, session id, tmux session, workspace ref, repo, worktree and branch, owned
-  paths, PR, state, and model (only when the user chose one: the exact id verified in the pane).
-- **Merge queue** per repo, in the order PRs may merge.
-- **Releases** pending, and any merge freeze in force.
-- **Done**: closed agents with their merged PR and session id.
+- **MAIN**: OMP PID and session ID, Herdr terminal address, space, tab and pane IDs.
+- **Agents**: name, task, OMP PID and session ID, Herdr terminal address, tab and pane IDs, repo,
+  worktree, branch, owned paths, PR, state, and exact model ID only if the user chose it and the
+  screen verified it. Record whether MAIN created each terminal and worktree.
+- **Merge queue** per repo, in dependency order; **Releases** pending and any merge freeze.
+- **Done**: closed agents with their merged PR and session ID.
 - **For the user**: decisions waiting on them.
 
-## Every agent runs inside tmux
-
-Each omp session of the topic, yours included, runs in its own named tmux session, so it survives
-a closed cmux window or a cmux restart. The cmux workspace stays: it is the user's view, and its
-only job is to attach to that tmux session.
-
-- **Name**: `<topic>-<agent name>`, lowercase, every character outside `a-z0-9-` replaced by `-`
-  (tmux rejects `.` and `:`). MAIN's is `<topic>-main`. Address it as `=<name>` (exact match); in
-  a `--command` typed into the user's zsh, quote it (`'=<name>'`): unquoted, zsh expands `=word`
-  to a command path and fails with `<name> not found`.
-- **Pid to tmux session**: the omp is either the pane process (spawned as below) or its child
-  (sessions moved by `tmuxize`, which runs `omp …; exec $SHELL`). This function covers both and
-  fails for an omp outside tmux:
-
-  ```sh
-  tmux_session_of() {  # tmux session running pid $1; fails when it runs outside tmux
-    local p=$1 s
-    while [ "${p:-1}" -gt 1 ]; do
-      s=$(tmux list-panes -a -F '#{pane_pid} #{session_name}' 2>/dev/null | awk -v p="$p" '$1 == p { sub(/^[0-9]+ /, ""); print; exit }')
-      [ -n "$s" ] && { echo "$s"; return; }
-      p=$(ps -o ppid= -p "$p" | tr -d ' ')
-    done
-    return 1
-  }
-  ```
-
-- **Pid to workspace**: never read the omp's own row in `cmux top`. It files every tmux pane under
-  the surface whose shell started the tmux server (often another workspace, or none), not under
-  the workspace attached to it. Go through the tmux client instead:
-
-  ```sh
-  s=$(tmux_session_of <pid>)
-  clients=$(tmux list-clients -t "=$s" -F '#{client_pid}')   # one pid per attached terminal
-  top=$(cmux top --all --processes --format tsv)
-  # TSV columns: 1 cpu, 2 mem, 3 count, 4 kind, 5 ref, 6 parent_ref, 7 title
-  ```
-
-  A tmux client appears as a `kind=process` row with `ref` `<client-pid>` and `parent_ref` its
-  `surface`; the `surface` row's `parent_ref` is its `pane`; the `pane` row's `parent_ref` is its
-  `workspace`:
-
-  ```sh
-  for c in $clients; do
-    surface=$(printf '%s\n' "$top" | awk -F'\t' -v p="$c" '$4=="process" && $5==p {print $6; exit}')
-    [ -n "$surface" ] || continue
-    pane=$(printf '%s\n' "$top" | awk -F'\t' -v s="$surface" '$4=="surface" && $5==s {print $6; exit}')
-    ws=$(printf '%s\n' "$top" | awk -F'\t' -v p="$pane" '$4=="pane" && $5==p {print $6; exit}')
-    echo "$c $surface $pane $ws"
-  done
-  ```
-
-  A client with no process row under a surface is not shown in cmux; if no client resolves, no
-  workspace shows the agent. Reattach one with
-  `cmux workspace create --name "<TAG>: <task>" --command "tmux attach -t '=<name>'" --focus false`.
-- **cmux's caller is wrong inside tmux**: a pane inherits `$CMUX_WORKSPACE_ID` and
-  `$CMUX_SURFACE_ID` from the shell that started the tmux server, so `cmux identify` and every cmux
-  command's default workspace name that shell's surface. Always pass `--workspace`, `--group` or
-  `--surface` explicitly, and find your own workspace with the client route above.
-- **Moving an omp into tmux**: `tmuxize <sessionId> <name>` stops it (SIGTERM), resumes it in a new
-  tmux session and attaches. The turn in flight is lost, so only with the user's agreement. It
-  refuses the session running the shell it is called from and attaches in its own terminal, so run
-  it as a new workspace's command:
-  `cmux workspace create --group <group-ref> --name "<TAG>: <task>" --command "tmuxize <sessionId> <name>" --focus false`,
-  then close the old workspace (`cmux workspace close <old-ws> --force`). The moved omp has a new
-  pid, a child of the pane's shell: `pgrep -P "$(tmux list-panes -t =<name> -F '#{pane_pid}')" omp`.
-  Update its ledger row (pid, tmux session, workspace).
+Use the topic's Herdr space and one tab per agent (`<TAG>: MAIN` and `<TAG>: <task in six words
+or fewer>`). Core owns the terminal: closing the window does not stop it. Closing a pane, tab or
+space **does** stop its terminals; it is not how you move a live agent. Read `hc --skill` and
+`herdr-app --skill` for the installed tools. Use `hc` for terminal lifecycle, `herdr-app` for display,
+and `agent://<pid>` for OMP messages. Use explicit addresses or IDs from JSON, never UI focus,
+ordinal position, inherited environment of another agent, or a stale ledger entry. The Core
+terminal address (`t…`) is not a pane, tab or space ID. Scope coordination to the current local
+Core and machine: a remote address cannot be matched to a local PID.
 
 ## 1. Take the seat
 
-```sh
-export CMUX_QUIET=1                         # silences cmux deprecation notices
-echo "$$ $PI_SESSION_ID"                    # your omp pid and session id (bash runs inside omp)
-tmux_session_of $$                          # your tmux session; fails outside tmux (step 0)
-```
+1. Resolve your terminal with `hc get --json "$HC_TERMINAL_ID"`. If OMP's tool shell lacks that
+   variable, match your OMP PID (`$$` in OMP's bash tool) against `.foreground.pid` in `hc get`
+   for local terminals from `hc ls --json`. A shell tab's `.pid` can be the shell; use the live
+   OMP process. No provable match: stop and ask the user to resume this OMP session in Herdr
+   (`omp --resume <session-id>`), after stopping the old instance. Never start a duplicate MAIN.
+2. Discover Core terminals with `hc ls --json` (`.terminals[].address`) and the window topology
+   with `herdr-app ls` (`.spaces[].tabs[].terminals[].terminal`). Match the terminal address, then
+   read the space's `.id`, the tab's `.id`, and the terminal's `.pane`. If the window is unavailable,
+   Core still runs; report that grouping needs the Herdr window open. Never restart it or Core.
+3. Check for another live MAIN via the ledger and `hc ls --json --label "orchestrate.topic=$topic"
+   --label orchestrate.role=main` (one command); also check MAIN tabs against live terminal identity.
+   If another MAIN exists, stop and tell the user. Reuse the one local space named `$tag`; if absent,
+   rename your current space when dedicated to this topic, or create one without stealing focus:
 
-0. Outside tmux, move first and do nothing else: introductions and briefs carry your pid, which the
-   move changes. Your workspace is the `parent_ref` (surface) of your `omp` row in
-   `cmux top --all --processes --format tsv`. Tell the user and, on their yes, run
-   `cmux workspace create --name "<TAG>: MAIN" --command "tmuxize $PI_SESSION_ID <topic>-main" --focus false`
-   (tmuxize stops you, so this ends your turn; the user closes the old workspace). The resumed
-   session rereads the ledger, takes the seat again, and writes its new `agent://<pid>` to every
-   agent already in the ledger.
-1. Find your workspace through your tmux client (see
-   [Every agent runs inside tmux](#every-agent-runs-inside-tmux)), then rename it:
-   `cmux workspace rename <your-ws> --title "<TAG>: MAIN"`.
-2. Find the group: `cmux workspace-group list --json`, the one whose `name` is `<TAG>`. None:
-   `cmux workspace-group create --name <TAG> --from <your-ws> --idempotency-key orchestrate-<topic> --json`.
-   The first `--from` workspace is the anchor, so the group header is your own row. Note its `ref`
-   (`workspace_group:N`). Found but `<your-ws>` is not in its `member_workspace_refs` (after a move
-   or a restart): `cmux workspace-group add --group <group-ref> --workspace <your-ws>`.
-3. Another live `<TAG>: MAIN` workspace in the group means a second orchestrator: stop and tell the
-   user.
+   ```sh
+   herdr-app do space.rename --id "$space" --name "$tag"
+   # If a dedicated space is needed instead:
+   herdr-app do space.new --name "$tag" --folder "$repo" --tab Shell --focus false
+   ```
 
-## 2. Scout
+   Resolve the new space ID from the app. If multiple spaces match, disambiguate by verified MAIN
+   placement or stop; do not make a duplicate. Group your terminal using the procedure below, then
+   label it `hc label "$main_term" "orchestrate.topic=$topic" orchestrate.role=main`. Record the seat.
+   On resume, resolve terminal and OMP PID afresh by live identity, not old handles. If the MAIN PID
+   changed, send its new address to every live ledger agent. Keep any existing ownership and queue.
 
-Read `agent://peers?all&json`: one entry per running omp main agent, with `pid`, `cwd`, `title`,
-`status`, `sessionId`, `lastActivity` and `sessionFile`. Get each agent's tmux session with
-`tmux_session_of <pid>` and its workspace through the tmux client (see
-[Every agent runs inside tmux](#every-agent-runs-inside-tmux)).
-A topic agent outside tmux: its workspace is the `parent_ref` (surface) of its `omp` row in
-`cmux top --all --processes --format tsv`. Report it to the user and offer to move it with
-`tmuxize`; move it only on their yes.
+### Group a terminal without restarting it
 
-An agent belongs to the topic when its title carries the tag (`<TAG>: …`), its `cwd` is inside one
-of the topic's repositories, or its latest output (read `agent://<pid>`) is about the topic. When
-unsure, include it and let its reply settle it. Never message, move, rename or close an agent
-outside the topic.
+- If the terminal already has its own tab in the topic space, rename that tab. Otherwise, when it
+  is visible, use `herdr-app do terminal.park --terminal "$term"` to detach only that pane; the
+  program keeps running. The response can be pending: confirm the pane is gone with `herdr-app ls`
+  and old placement labels are gone with `hc get --json "$term"` before relabeling. Never close
+  the source pane or tab to move it. If the park has not settled, record it as pending and finish
+  placement on the next wake; do not run it twice.
+- Label the live terminal with `hc label "$term" "orchestrate.topic=$topic" "herdr.space=$space"
+  herdr.tab=` (one command). With no `herdr.tab`, the app adopts the terminal into a new tab in that
+  space and enables keep. Look up its new tab and pane by terminal address; confirm the same OMP
+  PID/session before updating the ledger. Rename the resulting tab with
+  `herdr-app do tab.rename --id "$tab" --name "$title"`. Never report the layout as moved based on
+  the label alone. If adoption has not appeared, record the pending placement and reconcile on wake.
 
-For each topic agent, read its repository state from its `cwd`:
-`git -C <cwd> status -sb` and `gh pr list --head <branch> --json number,state,url`.
+## 2. Scout, introduce and group
 
-Re-scout every time you wake: the user may have started agents meanwhile.
+Read `agent://peers?all&json` at startup and each wake. A peer belongs to the topic if its title
+carries `<TAG>:`, its `cwd` is in a topic repository or one of its worktrees, or its latest output
+(`agent://<pid>`) is about the topic. Compare Git common dirs to recognize worktrees outside the
+checkout. When unsure, let the reply establish scope; never move, rename or close unrelated work.
 
-## 3. Introduce yourself and group
+Join peers to local Herdr terminals by OMP PID (`hc get --json <address>` → `.foreground.pid`);
+for a directly launched agent `.pid` can be the same, but never treat an owning shell's PID as an
+OMP PID. Look up tab/pane IDs by terminal address in `herdr-app ls`. An OMP peer with no verified
+Herdr terminal can still report ownership. Tell the user it cannot be grouped live; resume it in
+Herdr only with their agreement, after the old process has stopped. For each topic agent check
+`git -C <cwd> status -sb` and `gh pr list --repo <owner/repo> --head <branch> --json number,state,url`.
 
-Write this to `agent://<pid>` for every topic agent you have not introduced yourself to yet:
+Write once to each new topic agent's `agent://<pid>`:
 
-> I am MAIN, the orchestrator for <topic>; reach me by writing `agent://<your-pid>`. I keep agents
-> off each other's files and I decide when PRs merge and when we release. Reply with: your task in
-> one line; repo, branch and worktree; the files or directories you change or are about to change;
-> your PR number if any; what you wait on. From now on: ask me before editing files outside that
-> list; when your PR is green and reviewed, ask me before merging; never release or deploy
-> yourself. Keep working meanwhile.
+> I am MAIN, the orchestrator for <topic>; reach me by writing `agent://<main-pid>`. I keep agents
+> off each other's files and decide when PRs merge and when we release. Reply with your task in
+> one line; repo, branch and worktree; paths you change or are about to change; PR number if any;
+> and what you wait on. Ask me before editing other paths. When your PR is green and reviewed,
+> ask before merging. Never release or deploy yourself. Keep working meanwhile.
 
-Then put it in the group and name it:
+Group confirmed topic terminals using the procedure above and tag them `orchestrate.role=agent`.
+Record replies and ownership. Replies wake the session; end the turn when only a reply is pending.
+Do not poll or resend an introduction already delivered to the same OMP session.
 
-```sh
-cmux workspace-group add --group <group-ref> --workspace <ws>
-cmux workspace rename <ws> --title "<TAG>: <task in six words or fewer>"
-```
+## 3. Assign work and prevent collisions
 
-Replies arrive as messages in your session. Do not poll: end your turn, a message wakes you. Record
-each reply in the ledger.
-
-## 4. Keep agents off each other's files
-
-Each agent owns the paths in its ledger row; one branch and one worktree per agent. Before handing
-out paths, check them against the ledger and against open PRs:
+Check ownership in the ledger and paths in open PRs before assigning work:
 
 ```sh
 gh pr list --repo <owner/repo> --state open --json number,headRefName,files \
   --jq '.[] | {number, headRefName, files: [.files[].path]}'
 ```
 
-When two agents need the same file, pick one:
+One agent owns each path, branch and worktree. Give work within an existing owner's area to that
+agent. If two slices need the same file, one agent makes the shared change and the other waits and
+rebases, or fold the tasks together. Tell both agents and record any overlap found late.
 
-- one agent makes the shared change; the other waits for that merge, then rebases;
-- fold the second task into the first agent.
+For each new slice, parallelize only independent work. Create a separate branch and worktree from
+an updated remote base in the user's worktree directory (or next to the repo when none is set):
 
-An overlap found late (an agent reports it, or two PRs share files): tell both agents who yields
-and record it.
+```sh
+git -C "$repo" fetch origin
+git -C "$repo" worktree add "$worktree" -b "$branch" "origin/$base"
+```
 
-## 5. Give out new work
+Write the brief to `briefs/<name>.md` as shown below. Use a unique live Core name (1–32 characters,
+`a-z`, `0-9`, `-`, `_`, preferably `<topic>-<name>`). If it is taken, choose a new name, never kill
+an occupant just to claim it. Use the absolute brief path and launch OMP interactively in Core:
 
-When the user hands you work:
+```sh
+hc run --bg --json --keep --outlive-parent --no-notify \
+  --name "$name" --cwd "$worktree" \
+  --label "orchestrate.topic=$topic" --label orchestrate.role=agent \
+  --label "herdr.space=$space" -- omp "@$brief"
+```
 
-1. Split it into slices that touch disjoint files. Slices that depend on each other run in
-   sequence, not in parallel. A slice inside an existing agent's area goes to that agent: write to
-   it instead of spawning.
-2. For each new slice, create a worktree from an up-to-date base, in the user's worktree directory
-   when they have a convention (e.g. `~/workspace/.worktrees/<repo>-<name>`), else next to the repo:
+Take the terminal `.address` from the launch response. `--outlive-parent` keeps workers alive if
+MAIN exits; OMP peer messages, not Core parent notes, carry coordination. The display label gives
+the agent a new tab without injecting a command into a shell or taking user focus.
 
-   ```sh
-   git -C <repo> fetch origin
-   git -C <repo> worktree add <worktrees-dir>/<repo>-<name> -b <name> origin/<base>
-   ```
+Pass `--model <exact-id>` and `--thinking <level>` to `omp` only when the user chose them. Otherwise
+preserve OMP defaults. Use the user's exact model ID or the current ledger's verified ID, not an old
+session log, another topic, or a brief. `no-model` can occur without a process error.
 
-3. Write the brief to `briefs/<name>.md` from the template below.
-4. Check the tmux session name is free: `tmux has-session -t =<topic>-<name>` must fail. A stale
-   session of that name would be silently attached by `-A`: kill it
-   (`tmux kill-session -t =<topic>-<name>`) or choose a new name. Then spawn the agent in the group,
-   inside its tmux session `<topic>-<name>`:
+### Verify each launch before admitting it
 
-   ```sh
-   cmux workspace create --group <group-ref> --group-placement end \
-     --name "<TAG>: <task>" --cwd <worktree> --focus false \
-     --command "tmux new-session -A -s <topic>-<name> -c <worktree> 'omp @<brief-path>'"
-   ```
+- `hc get --json "$term"` reports `state: live` and OMP in the terminal. Match its PID and new
+  `sessionId` in `agent://peers?all&json` and verify the peer's `cwd` is the assigned worktree.
+- `hc read --lines 0 "$term"` shows a real model (not `no-model`) and the brief is executing, or
+  MAIN has received the agent's start report and the screen confirms the model. A live process or
+  startup idle alone proves neither. Match the user-selected model if one was requested.
+- Confirm app placement by terminal address and name the tab. Record the PID, session, terminal,
+  and app IDs only after verification. If the window is closed but the agent started, record the
+  verified Core terminal and mark layout pending. If still starting, record a pending launch by
+  address; reconcile on a peer message or `hc wait "$term"` when otherwise blocked, not by polling.
+- On confirmed failure, inspect before retrying. Close only the failed terminal you just created
+  (`hc kill "$term"` if live, `hc rm "$term"` after it is finished) and only if it has no work to
+  preserve. Fix the cause before starting a replacement; never retry an uncertain launch blindly.
 
-   It prints `OK workspace:<ref>`; record that ref. The command is typed into a login shell, so
-   `tmux` and `omp` resolve from `PATH`. `<brief-path>` must be absolute
-   (`~/.local/state/orchestrate/<topic>/briefs/<name>.md` expanded): omp resolves `@relative`
-   against `--cwd`, the worktree. `-A` attaches instead when the session already exists. omp is the
-   pane process, so the tmux session ends when omp exits.
-
-   Model rule:
-   - Pass `--model` and `--thinking` only when the user chose them. Otherwise keep the plain
-     `omp @<brief-path>` form: it takes the model from `~/.omp/agent/config.yml` `modelRoles`
-     (`default: mimic/auto` here, which currently resolves to `claude-opus-5-5` and spends Claude
-     quota).
-   - When the user names a model, take the exact id from the user or from the current ledger's
-     verified model field — never from a brief, a note, another topic's command or a stale record.
-     Pass no `--thinking` unless the user also chose a level. The spawn command then is
-     `--command "tmux new-session -A -s <topic>-<name> -c <worktree> 'omp --model <verified-model> @<brief-path>'"`.
-   - The first segment of an id is its provider. A wrong id never errors: omp starts and sits idle
-     with `no-model` in the status bar. Verified working on this machine:
-     `--model openrouter/~deepseek/deepseek-flash-latest` (provider `openrouter`, model
-     `~deepseek/deepseek-flash-latest`; pane status bar reads `DeepSeek Flash Latest`).
-     `deepseek/deepseek-flash-latest` resolves against a provider named `deepseek` and ends at
-     `no-model`.
-   - Ids in old session files (`grep '"type":"model_change"' ~/.omp/agent/sessions/*/*.jsonl`) are
-     only a record of what worked then. The post-spawn pane check below is what proves an id works
-     now.
-5. Mandatory post-spawn verification, before adding the agent to the ledger:
-
-   ```sh
-   s=<topic>-<name>
-   pane=$(tmux list-panes -t "=$s" -F '#{pane_id}')       # e.g. %19
-   tmux capture-pane -p -t "$pane"                        # capture by pane id
-   tmux list-panes -t "=$s" -F '#{pane_pid} #{pane_current_command}'
-   ```
-
-   `tmux capture-pane -p -t =<name>` fails (`can't find pane: =<name>`): `=<name>` works as a
-   session target (`list-panes -t =<name>`, `kill-session -t =<name>`), not as a pane target. Pass
-   every check:
-   - the bottom status bar shows a real model name (e.g. `DeepSeek Flash Latest`), never `no-model`;
-   - the pane shows turn output or tool activity, or the agent's reported start message; the brief
-     still sitting at the prompt with `no-model` means it never started;
-   - `pane_current_command` is `omp` (not a shell, not exited);
-   - `agent://peers?all&json` has an entry with `pid` equal to `pane_pid`, `status` `running`, and
-     `lastActivity` after the spawn time (its `title` may stay null briefly; once set it carries
-     `<TAG>:`).
-
-   On any failure — `no-model`, an error, a missing skill, no turn activity, or an exited process —
-   kill the session and close the workspace, fix the cause (usually a wrong `--model` id), then
-   respawn:
-
-   ```sh
-   tmux kill-session -t =<topic>-<name>
-   cmux workspace close <ws> --force
-   ```
-
-   Never add an idle or failed session to the ledger.
-6. Find the new pid: `tmux list-panes -t =<topic>-<name> -F '#{pane_pid}'` is the omp itself. Add
-   the ledger row, including the model id only when one was passed or the pane displayed a model
-   the user chose. If it has not reported after its first turn, read `agent://<pid>`. Never leave
-   an idle session in the ledger.
-
-Brief template:
+Brief:
 
 ```markdown
 # <TAG>: <task>
 
-You are one of the agents on <topic>. MAIN coordinates them: write `agent://<main-pid>` to reach it.
+You are one of the agents on <topic>. MAIN coordinates it: write `agent://<main-pid>` to reach it.
 
 ## Task
 <what, why, and what done looks like>
 
 ## Scope
-Repo <repo>, worktree <path>, branch <name> off <base>.
+Repo <repo>, worktree <path>, branch <branch> off <base>.
 You own: <paths>. Edit nothing else without asking MAIN first.
 
 ## Rules
@@ -295,12 +185,11 @@ You own: <paths>. Edit nothing else without asking MAIN first.
   you never merge on your own.
 - Open the PR and get it reviewed and green, then write MAIN "ready to merge #<n>". Merge only
   when MAIN answers go, then write MAIN "merged #<n>".
-- Never release or deploy.
-- Write MAIN when you start, when you are blocked, when the PR opens and when it merges. A few
-  lines each.
+- Never release or deploy. Write MAIN when you start, when blocked, when the PR opens and when
+  it merges. A few lines each.
 ```
 
-## 6. Merges
+## 4. Merges and releases
 
 Keep one merge in flight per repo. On "ready to merge #N":
 
@@ -309,51 +198,39 @@ gh pr view <n> --repo <owner/repo> \
   --json mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,baseRefName
 ```
 
-- Answer go only when checks pass, the review is done, the PR is mergeable and nothing it depends
-  on is still unmerged. Otherwise say what it waits for.
-- After "merged #N": tell the agents with open branches on that repo to rebase, starting with the
-  next PR in the queue; the agent that owns a branch rebases it, never you.
-- An agent that left with a ready PR: merge it yourself after the same checks, then record it.
+Give go only when checks pass, review is done, the PR is mergeable and dependencies are merged.
+Otherwise say what it waits for. After "merged #N", ask agents with open branches to rebase,
+starting with the next PR. The branch owner rebases it. An agent that left with a ready PR:
+merge it yourself after the same checks, then record it.
 
-## 7. Releases
+Release only a coherent merged set: freeze merges, tell agents and record the freeze, run the
+repo's documented release workflow (or hand it to one agent), then lift the freeze and tell agents.
+Production releases need the user's go unless they already authorized them for the topic.
 
-Release when the merged set is coherent: no half-landed feature that depends on an unmerged PR.
+## 5. Close finished agents
 
-1. Freeze merges on the repo: tell its agents, record the freeze.
-2. Run the release with the repo's own process (a release skill such as `ship-production`, or its
-   documented workflow), or hand it to one agent.
-3. Production releases need the user's go, unless the user authorized them for this topic.
-4. Lift the freeze and tell the agents.
-
-## 8. Close finished agents
-
-An agent is done when its PR merged (or the user dropped its task), its worktree is clean and
-pushed, and it is idle (`status` in `agent://peers` is not `running`):
+Require merged PR (or the user dropped the task), an idle OMP peer, no in-flight jobs, and a clean,
+pushed worktree. Check both commands succeed and print nothing:
 
 ```sh
-git -C <worktree> status --porcelain        # must print nothing
-git -C <worktree> log --oneline @{u}..      # must succeed and print nothing (no upstream: not pushed)
+git -C "$worktree" status --porcelain
+git -C "$worktree" log --oneline '@{u}..'
 ```
 
-Then close it:
+Resolve the terminal again and confirm it is the ledger's OMP session. Use `hc kill "$term"` only for
+terminals MAIN created; ask the user before closing a terminal you adopted. Once `hc get` shows
+`state: finished`, `hc rm "$term"` removes the record. The app drops the finished terminal's pane;
+never close a whole tab or space that may contain someone else's terminal. The OMP session remains
+resumable via `omp --resume <session-id>`. Remove only a worktree MAIN created whose branch merged
+(`git -C "$repo" worktree remove "$worktree"`). Move the row to **Done**. Never close an agent with
+uncommitted or unmerged work: ask it to finish or ask the user.
 
-```sh
-kill -TERM <pid>                            # the session stays on disk: omp --resume <sessionId>
-for _ in $(seq 30); do kill -0 <pid> 2>/dev/null || break; sleep 1; done
-tmux kill-session -t =<tmux-session> 2>/dev/null  # usually gone with omp; tmuxize'd ones keep a shell
-cmux workspace close <ws> --force           # --force: the login shell is still running
-git -C <repo> worktree remove <worktree>    # only for worktrees you created, branch merged
-```
+## 6. Report to the user
 
-Move its row to **Done**. Never close an agent with uncommitted or unmerged work: ask it to finish,
-or ask the user.
-
-## 9. Report to the user
-
-After each state change, and whenever asked, show one table:
+After each state change and on request, show one table:
 
 | Agent | Task | Repo / branch | PR | State | Needs |
 |---|---|---|---|---|---|
 
-Bring the user only what needs them: conflicts that ordering cannot solve, scope changes,
-production releases. Never ask what the ledger or the tools answer.
+Bring the user only decisions that need them: conflicts ordering cannot solve, scope changes,
+and production releases. Never ask what the ledger or tools answer.
