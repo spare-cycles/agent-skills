@@ -12,25 +12,13 @@ flowchart LR
   call-french-insurance-law-agent -->|dispatches| french-insurance-law-expert
 
   assess-true-quality -.->|routes to| call-cbt-agent
-  assess-true-quality -.->|routes to| cite-or-refuse
-  assess-true-quality -.->|routes to| fact-check-document
   assess-true-quality -.->|routes to| call-french-insurance-law-agent
-  cbt -.->|sourcing discipline| cite-or-refuse
-
-  refine-document -->|pass 1| strip-legacy-content
-  refine-document -.->|pass 2| cite-or-refuse
-  refine-document -.->|pass 2| fact-check-document
-  execute-autonomously -->|re-hardens a plan with| harden-plan
 ```
 
-The pipeline skills (`do`, `feature`, `campaign`, `bugfix`, `research`, `sanitize`) live in
-`Les-Sherpas/agent-skills` and call skills from here (`write-plan`, `harden-plan`,
-`debug-systematically`, `scan-code-quality`, `refine-document`,
-`fact-check-document` and every `<language>-practices`); their map is in that repo's
-`dependencies.md`.
+`Les-Sherpas/agent-skills` is a separate catalog. Install public prerequisites from this catalog
+when using Sherpas workflows that call them: `write-plan` for planning, `strip-legacy-content`
+for the first pass of document refinement, and `typescript-practices` for the TypeScript lens
+in `sanitize`. Its `dependencies.md` maps those workflows.
 
-`orchestrate` briefs the agents it spawns to use `feature` or `bugfix` from that repo, and releases
-through a release skill such as `ship-production` when the repo has one; it runs without them.
-
-The Minecraft skills (`answer-minecraft`, `answer-create-mod`) live in `spare-cycles/copain-skills`;
-`answer-minecraft` points to `cite-or-refuse` from here for sourcing discipline on other topics.
+`orchestrate` briefs the agents it spawns to use `feature` or `bugfix` when installed. It follows
+the target repo's documented release workflow and does not require either skill.

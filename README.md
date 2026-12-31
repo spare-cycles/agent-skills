@@ -7,6 +7,8 @@ Codex, Cursor, Gemini CLI, opencode, Copilot, Goose and others. They're installe
 
 - [Portability](#portability)
 - [Install](#install)
+  - [As plugins](#as-plugins)
+  - [In Infinitary](#in-infinitary)
 - [Catalog](#catalog)
 - [MCP servers](#mcp-servers)
 - [Sub-agents](#sub-agents)
@@ -47,11 +49,34 @@ On my machines, `~/.config/skills/sources` (managed by chezmoi) lists every cata
 including third-party skills, and `chezmoi apply` installs them. Third-party skills aren't copied
 into this repo, so they keep getting upstream updates.
 
+### As plugins
+
+`.claude-plugin/marketplace.json` lists every skill as its own Claude Code plugin, so Claude Code can
+install one skill at a time without the `skills` CLI. Each plugin is a single root skill, which needs
+Claude Code 2.1.142 or later. Replace `meme-finder` with any skill name from this catalog.
+
+```sh
+claude plugin marketplace add spare-cycles/agent-skills
+claude plugin install meme-finder@spare-cycles-agent-skills
+claude plugin marketplace update spare-cycles-agent-skills   # then:
+claude plugin update meme-finder@spare-cycles-agent-skills   # or turn on the marketplace's auto-update
+```
+
+Entries carry no `version`, so the commit is the version.
+`scripts/validate.mjs` fails until each skill has exactly one matching entry.
+
+### In Infinitary
+
+Infinitary serves `~/.agents/skills`, then the turned-on Claude Code plugins, scripts included, while
+Settings, Intelligence, Global instructions and skills is on. A skill folder name wins over a plugin of
+the same name. Runbooks admit only text and pictures and read skills one folder deep, so these skills
+do not ship as a runbook.
+
 ## Catalog
 
 Each skill lives at `skills/<category>/<skill>/SKILL.md`. Categories only organise this repo;
-installed skills are flat. `dependencies.md` shows which skills call which, including two edges into
-the Sherpas catalog (`Les-Sherpas/agent-skills`), which holds the work skills.
+installed skills are flat. [`dependencies.md`](dependencies.md) shows which skills call which,
+including relationships with the separate `Les-Sherpas/agent-skills` catalog.
 
 ## MCP servers
 

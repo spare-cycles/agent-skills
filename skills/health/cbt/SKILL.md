@@ -84,7 +84,10 @@ Re-verify against a primary source, however recently the corpus was compiled:
 
 ## What the corpus does not cover
 
-Six areas were identified as missing and deliberately never researched. Say so, then research from scratch under cite-or-refuse rules:
+Six areas were identified as missing and deliberately never researched. Name the gap, then
+research from scratch using the handbook's source hierarchy. Open and verify the evidence
+before drawing conclusions, cite its URL and date or version, and say what cannot be concluded
+if acceptable evidence is missing:
 
 1. Therapist competence, treatment fidelity, drift, supervision.
 2. Health economics and cost-effectiveness.

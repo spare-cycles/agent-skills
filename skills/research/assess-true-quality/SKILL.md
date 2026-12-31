@@ -144,8 +144,8 @@ test.
 | The question is really about | Goes to |
 | --- | --- |
 | Comparing two libraries/APIs on engineering merit | ordinary engineering judgement — this skill answers only the *supply-side* half (is it maintained, is the vendor solvent) |
-| Whether claims in a document the user supplied are true | `fact-check-document` |
-| Pure sourcing discipline on any topic | `cite-or-refuse` |
+| Whether claims in a document the user supplied are true | Verify each claim against primary sources; flag claims the evidence cannot resolve |
+| Pure sourcing discipline on any topic | Open and cite authoritative sources before concluding; say when they do not settle the question |
 | French insurance cover, a refused claim, a policy | `call-french-insurance-law-agent`, if installed |
 | Whether a therapy or mental-health product works | `call-cbt-agent`, if installed |
 | Medical, legal or financial advice for a specific person | no skill here — state the evidence and say the decision belongs with a professional |
@@ -218,8 +218,3 @@ If this skill's breadth proves wrong in practice — firing on questions it shou
 either adding `disable-model-invocation: true` to the frontmatter above with matching "explicit
 invocation only" prose, or removing the skill from the store. Installing a skill here activates it
 immediately, with no separate on/off step, so this is the only lever.
-
-## Cross-references
-
-`cite-or-refuse` — general sourcing discipline, for topics beyond quality/purchase questions.
-`fact-check-document` — when the input is a document of claims to verify, not a purchase decision.
