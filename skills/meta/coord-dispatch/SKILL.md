@@ -3,7 +3,9 @@ name: coord-dispatch
 description: >-
   Assigns a task to an attached worker or launches a new worker from a Coordinate MAIN.
   Use only when the user explicitly invokes `/coord-dispatch` with a task.
-compatibility: Requires coordinate, local Herdr (herdr-app and hc), OMP, Git, jq, and the wt zsh function for repository dispatches. Cloning from GitHub requires gh.
+compatibility: >-
+  Requires coordinate, do in the worker's OMP environment, local Herdr (herdr-app and hc), and jq.
+  Repository dispatches require Git and the wt zsh function. Cloning from GitHub requires gh.
 ---
 
 # Dispatch a coordinated worker
@@ -20,8 +22,9 @@ Give work in an attached worker's existing scope to that worker. For new work, f
 perform the task yourself.
 
 Read `herdr-app --skill` and check `herdr-app ls` before creating anything. New dispatches
-require a reachable local Herdr window. `$SKILL_DIR` is notation for this skill's directory;
-run `bash "$SKILL_DIR/scripts/dispatch.sh"` with the subcommands below.
+require a reachable local Herdr window and the `do` skill in the new worker's OMP environment.
+If either is unavailable, stop before creating the worker. `$SKILL_DIR` is notation for this
+skill's directory; run `bash "$SKILL_DIR/scripts/dispatch.sh"` with the subcommands below.
 
 ## Resolve the repository and reserve the assignment
 
@@ -55,11 +58,11 @@ launching. No clone, branch or worktree is needed. Store the assignment in `brie
 Run `launch "$work_dir" "$space_name" "$session_id" "$brief"` (optionally followed by the exact
 model ID and thinking level, only if the user requested them; use an empty
 model argument to set only thinking). This opens a new **local Herdr space** and runs the absolute
-OMP executable with the fresh session UUID and the plain assignment as its initial prompt. It
-keeps the user's current focus. Do not use `/do` as the startup prompt, a subagent tool, `hc run`,
-or tmux. If no local Herdr window is available, report that instead of using a hidden terminal.
+OMP executable with the fresh session UUID. The launcher passes `/do` followed by the brief as
+one startup prompt, so routing happens inside the standalone OMP session. It keeps the user's
+current focus. Do not use a subagent tool, `hc run`, or tmux to launch the worker.
 
-Use a plain brief, starting with `# <task>`:
+Start the brief with `# <task>`; the launcher adds `/do`:
 
 ```markdown
 # <task>
