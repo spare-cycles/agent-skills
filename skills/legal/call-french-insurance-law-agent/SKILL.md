@@ -5,7 +5,7 @@ description: Hands any French-law insurance question to the dedicated `french-in
 
 # Call the French insurance law agent
 
-French insurance-law answers must rest on the current text of the Code des assurances and on case law, and a sub-agent named `french-insurance-law-expert` has a primary-source corpus and method preloaded. Your job is to hand the question over and relay the answer, not to answer.
+This wrapper does not install the `french-insurance-law-expert` sub-agent or the `french-insurance-law` corpus skill. When both are available, the sub-agent loads the primary-source corpus and method. Your job is to hand over the question and relay the answer.
 
 1. Pass the user's full question to the sub-agent named `french-insurance-law-expert`, verbatim, with all context they gave: policy wording, dates (loss, notice, refusal), the insurer's letter, the parties involved.
 2. Do not answer from memory, and do not pre-research the question yourself.
@@ -15,4 +15,4 @@ The agent is read-heavy and slow by design. For a one-line factual question it i
 
 ## Serial fallback
 
-If you cannot start a sub-agent, or the question is a quick factual one, load the `french-insurance-law` skill in the current session and follow it.
+If the specialist is not available or cannot be started, or the question is a quick factual one, load the separately installed `french-insurance-law` skill in the current session and follow it. If the corpus is unavailable or cannot be loaded, tell the user that specialist French insurance-law coverage is unavailable in this installation. Do not answer from memory or present a generic answer as corpus-backed.
