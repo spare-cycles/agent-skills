@@ -5,7 +5,7 @@ description: Hands any question about CBT / TCC (thérapie cognitivo-comportemen
 
 # Call the CBT agent
 
-CBT questions are answered from a sourced, adversarially verified corpus, and a sub-agent named `cbt-expert` has it preloaded. Your job is to hand the question over and relay the answer, not to answer.
+This wrapper does not install the `cbt-expert` sub-agent or the `cbt` corpus skill. When both are available, the sub-agent loads the corpus. Your job is to hand over the question and relay the answer.
 
 1. Pass the user's full question to the sub-agent named `cbt-expert`, verbatim, with any context they gave (their situation, the claim or document under discussion, the language they wrote in).
 2. Do not answer from memory, and do not pre-research the topic yourself.
@@ -13,4 +13,4 @@ CBT questions are answered from a sourced, adversarially verified corpus, and a 
 
 ## Serial fallback
 
-If you cannot start a sub-agent, load the `cbt` skill in the current session and follow its operating rules; they replace your own instincts about how to research this topic.
+If the specialist is not available or cannot be started, load the separately installed `cbt` skill in the current session and follow its operating rules. If the corpus is unavailable or cannot be loaded, tell the user that specialist CBT coverage is unavailable in this installation. Do not answer from memory or present a generic answer as corpus-backed.

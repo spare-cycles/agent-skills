@@ -146,9 +146,12 @@ test.
 | Comparing two libraries/APIs on engineering merit | ordinary engineering judgement — this skill answers only the *supply-side* half (is it maintained, is the vendor solvent) |
 | Whether claims in a document the user supplied are true | Verify each claim against primary sources; flag claims the evidence cannot resolve |
 | Pure sourcing discipline on any topic | Open and cite authoritative sources before concluding; say when they do not settle the question |
-| French insurance cover, a refused claim, a policy | `call-french-insurance-law-agent`, if installed |
-| Whether a therapy or mental-health product works | `call-cbt-agent`, if installed |
+| French insurance cover, a refused claim, a policy | `call-french-insurance-law-agent`, with its separately installed corpus |
+| CBT or a related therapy or mental-health product | `call-cbt-agent`, with its separately installed corpus |
 | Medical, legal or financial advice for a specific person | no skill here — state the evidence and say the decision belongs with a professional |
+
+If the corresponding wrapper or corpus is unavailable, say that specialist coverage is unavailable.
+Do not use this skill's product-review method to substitute for clinical or legal evidence.
 
 ## Domain map
 

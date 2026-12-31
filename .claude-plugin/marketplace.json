@@ -21,19 +21,9 @@
       "category": "engineering"
     },
     {
-      "name": "write-plan",
-      "source": "./skills/engineering/write-plan",
-      "category": "engineering"
-    },
-    {
       "name": "write-children-story",
       "source": "./skills/family/write-children-story",
       "category": "family"
-    },
-    {
-      "name": "generate-payment-qr-code",
-      "source": "./skills/finance/generate-payment-qr-code",
-      "category": "finance"
     },
     {
       "name": "call-cbt-agent",
@@ -41,18 +31,8 @@
       "category": "health"
     },
     {
-      "name": "cbt",
-      "source": "./skills/health/cbt",
-      "category": "health"
-    },
-    {
       "name": "call-french-insurance-law-agent",
       "source": "./skills/legal/call-french-insurance-law-agent",
-      "category": "legal"
-    },
-    {
-      "name": "french-insurance-law",
-      "source": "./skills/legal/french-insurance-law",
       "category": "legal"
     },
     {

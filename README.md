@@ -104,6 +104,13 @@ symlink:
 ln -s ~/code/perso/agent-skills/agents/<name>.md ~/.omp/agent/agents/
 ```
 
+`call-cbt-agent` and `call-french-insurance-law-agent` are routing skills. This catalog does not
+include their specialists (`cbt-expert`, `french-insurance-law-expert`) or their corpus skills
+(`cbt`, `french-insurance-law`). If you have authorized access, install the corpus skill separately
+and register its specialist with your agent runtime. With only the corpus installed, the wrapper
+can use it in the current session. Without the corpus it reports that specialist coverage is
+unavailable rather than answering from memory.
+
 ## Authoring
 
 ```sh
