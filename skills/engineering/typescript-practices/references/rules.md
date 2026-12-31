@@ -3,9 +3,9 @@
 Scope: rules an agent applies when it writes, fixes or reviews TypeScript (`.ts`, `.tsx`, `.mts`,
 `.cts`) compiled or checked by `tsc`, running on Node.js or shipped through a bundler: compiler
 configuration, type-system discipline, error handling, promise and process safety, module and API
-hygiene, dangerous APIs. Framework rules (React components, hooks, JSX typing, Testing Library) live
-in the React packs of `scan-code-quality`; generic design principles (naming, duplication,
-complexity) belong to other lenses. Lint ids are typescript-eslint (`@typescript-eslint/<rule>`)
+hygiene, dangerous APIs. Framework rules (React components, hooks, JSX typing, Testing Library) and
+generic design principles (naming, duplication, complexity) are out of scope for this rule set.
+Lint ids are typescript-eslint (`@typescript-eslint/<rule>`)
 unless written as ESLint core (`no-eval`) or a `tsc` option.
 
 ## Contents

@@ -11,44 +11,6 @@
       "category": "communication"
     },
     {
-      "name": "refine-document",
-      "source": "./skills/communication/refine-document",
-      "category": "communication",
-      "dependencies": [
-        "strip-legacy-content"
-      ]
-    },
-    {
-      "name": "clean-git-repo",
-      "source": "./skills/engineering/clean-git-repo",
-      "category": "engineering"
-    },
-    {
-      "name": "debug-systematically",
-      "source": "./skills/engineering/debug-systematically",
-      "category": "engineering"
-    },
-    {
-      "name": "harden-plan",
-      "source": "./skills/engineering/harden-plan",
-      "category": "engineering"
-    },
-    {
-      "name": "python-practices",
-      "source": "./skills/engineering/python-practices",
-      "category": "engineering"
-    },
-    {
-      "name": "rust-practices",
-      "source": "./skills/engineering/rust-practices",
-      "category": "engineering"
-    },
-    {
-      "name": "scan-code-quality",
-      "source": "./skills/engineering/scan-code-quality",
-      "category": "engineering"
-    },
-    {
       "name": "strip-legacy-content",
       "source": "./skills/engineering/strip-legacy-content",
       "category": "engineering"
@@ -84,11 +46,6 @@
       "category": "health"
     },
     {
-      "name": "move-google-workspace-files",
-      "source": "./skills/helpers/move-google-workspace-files",
-      "category": "helpers"
-    },
-    {
       "name": "call-french-insurance-law-agent",
       "source": "./skills/legal/call-french-insurance-law-agent",
       "category": "legal"
@@ -97,14 +54,6 @@
       "name": "french-insurance-law",
       "source": "./skills/legal/french-insurance-law",
       "category": "legal"
-    },
-    {
-      "name": "execute-autonomously",
-      "source": "./skills/meta/execute-autonomously",
-      "category": "meta",
-      "dependencies": [
-        "harden-plan"
-      ]
     },
     {
       "name": "move-session-from-server",
@@ -125,21 +74,6 @@
       "name": "assess-true-quality",
       "source": "./skills/research/assess-true-quality",
       "category": "research"
-    },
-    {
-      "name": "cite-or-refuse",
-      "source": "./skills/research/cite-or-refuse",
-      "category": "research"
-    },
-    {
-      "name": "fact-check-document",
-      "source": "./skills/research/fact-check-document",
-      "category": "research"
-    },
-    {
-      "name": "free-disk-space",
-      "source": "./skills/toolbox/free-disk-space",
-      "category": "toolbox"
     },
     {
       "name": "mailer-cleanup",
