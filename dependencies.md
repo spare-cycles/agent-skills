@@ -28,5 +28,5 @@ for the first pass of document refinement and `typescript-practices` for the Typ
 in `sanitize`. The Sherpas catalog's `dependencies.md` maps those workflows.
 
 `coord-dispatch` uses the user's `wt` function for repository worktrees and local Herdr
-to open a standalone OMP session in its own space. For releases, MAIN uses the target
-repository's documented workflow.
+to open a standalone OMP session in its own space. Install `do` in the worker's environment
+for task routing. For releases, MAIN uses the target repository's documented workflow.

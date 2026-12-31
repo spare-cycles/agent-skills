@@ -39,6 +39,7 @@ launch() {
   if [[ $(cd -- "$dir" && pwd -P) == "$(cd -- "$HOME" && pwd -P)" ]]; then args+=(--allow-home); fi
   if [[ -n $model ]]; then args+=(--model "$model"); fi
   if [[ -n $thinking ]]; then args+=(--thinking "$thinking"); fi
+  prompt=$'/do Load the `do` meta-skill (`skill://do`) if it was not expanded, and follow it for this brief.\n\n'"$prompt"
   argv=$(jq -nc --args '$ARGS.positional' -- "${args[@]}" "$prompt")
   herdr-app do space.new --name "$name" --folder "$dir" --machine '' --focus false --argv "$argv"
 }

@@ -61,14 +61,17 @@ brief=$tmp/brief.md
 printf '# Fix the fixture\n\nWork in the assigned repository.\n' > "$brief"
 launch=$(bash "$dispatch" launch "$worktree" 'Fixture worker' "$sid" "$brief")
 jq -e '.space=="space-fixture" and .terminal=="term-fixture"' <<< "$launch" > /dev/null
-jq -e --arg dir "$worktree" --arg sid "$sid" --arg omp "$tmp/bin/omp" --arg prompt "$(< "$brief")" \
-  '.folder==$dir and .name=="Fixture worker" and .argv==[$omp,"--session-id",$sid,$prompt]' "$DISPATCH_TEST_LOG" > /dev/null
+jq -e --arg dir "$worktree" --arg sid "$sid" --arg omp "$tmp/bin/omp" --arg brief "$(< "$brief")" \
+  '.folder==$dir and .name=="Fixture worker" and .argv[:3]==[$omp,"--session-id",$sid]
+   and (.argv | length==4) and (.argv[-1] | startswith("/do ") and endswith("\n\n"+$brief))' "$DISPATCH_TEST_LOG" > /dev/null
 
 bash "$dispatch" launch "$tmp" 'No repository' "$sid" "$brief" > /dev/null
-jq -e --arg dir "$tmp" '.folder==$dir and (.argv | index("--allow-home"))==null' "$DISPATCH_TEST_LOG" > /dev/null
+jq -e --arg dir "$tmp" \
+  '.folder==$dir and (.argv | index("--allow-home"))==null and (.argv[-1] | startswith("/do "))' "$DISPATCH_TEST_LOG" > /dev/null
 bash "$dispatch" launch "$HOME" 'Home folder' "$sid" "$brief" '' high > /dev/null
-jq -e --arg dir "$HOME" '.folder==$dir and .argv[3:6]==["--allow-home","--thinking","high"]' "$DISPATCH_TEST_LOG" > /dev/null
+jq -e --arg dir "$HOME" \
+  '.folder==$dir and .argv[3:6]==["--allow-home","--thinking","high"] and (.argv[-1] | startswith("/do "))' "$DISPATCH_TEST_LOG" > /dev/null
 printf '/do unexpected route\n' > "$brief"
 if bash "$dispatch" launch "$tmp" 'Invalid' "$sid" "$brief"; then exit 1; fi
 
-printf 'PASS: fresh origin/main worktree, standalone Herdr launch, non-repository folders.\n'
+printf 'PASS: fresh origin/main worktree, standalone Herdr launch with /do, non-repository folders.\n'
