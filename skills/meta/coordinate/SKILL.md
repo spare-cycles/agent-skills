@@ -6,10 +6,9 @@ description: >-
   merges and releases, and closes finished agents. Use for `/coordinate`, "attach this agent
   to MAIN", or "coordinate these agents". MAIN coordinates; the agents do the work.
 compatibility: >-
-  Herdr Core (`hc` for persistent terminals; optional `herdr-app` for read-only topology), OMP peer messaging,
-  Git, GitHub CLI, jq, uuidgen and lsof (when the peer listing omits MAIN itself).
-  Dispatch requires the do meta-skill in the new worker's environment. Use the same Herdr Core
-  as the caller. The separate Herdr TUI CLI is not the desktop app's backend.
+  Herdr Core (`hc`), OMP peer messaging, Git, GitHub CLI, jq, uuidgen and lsof (when the peer
+  listing omits MAIN itself). Use the same Herdr Core as the caller. Herdr space creation is
+  handled by coord-dispatch, not by the separate Herdr TUI CLI.
 ---
 
 # Coordinate
@@ -42,13 +41,13 @@ change:
 - **Done**: closed or detached agents with their session ID and any delivered result or merged PR.
 - **For the user**: decisions waiting on them.
 
-Coordination is independent of window layout. Leave MAIN and attached workers exactly where
-they are: never create or regroup spaces, park or move terminals, rename tabs, or change focus.
-Never set or clear Herdr placement labels. Do not complete or undo layout changes recorded by
-older versions of this skill. Launch new workers in Core without attaching them to a window.
-Use `hc` for terminal lifecycle and `agent://<pid>` for OMP messages. If useful, use
-`herdr-app ls` to record existing placement by terminal address; it is read-only and optional.
-Read `hc --skill` and, if inspecting topology, `herdr-app --skill`. Use explicit addresses or IDs
+Attachment does not change window layout. Leave MAIN and already-running workers where they
+are: do not regroup spaces, park or move terminals, rename tabs, change focus, or alter Herdr
+placement labels. A new `/coord-dispatch` worker starts in its own Herdr space; that is a launch,
+not a move. Do not complete or undo layout changes recorded by older versions of this skill.
+Use `hc` for terminal lifecycle and `agent://<pid>` for OMP messages. Use `herdr-app ls` to read
+existing placement by terminal address when useful. Read `hc --skill` and, when working with
+the app, `herdr-app --skill`. Use explicit addresses or IDs
 from JSON, never UI focus, ordinal position, inherited environment of another agent, or a stale
 ledger entry. A Core terminal address (`t…`) is not a pane, tab or space ID. A remote Core
 address cannot be matched to a local PID. Closing the window does not stop Core terminals;
@@ -164,91 +163,9 @@ changes or fold them together. For a shared code change, the second agent waits 
 Tell both agents and record late overlaps.
 
 Parallelize only independent slices. Any slice that adds, edits or removes files meant to be
-tracked in a repository, including documentation and configuration, needs a PR and its own
-branch and worktree. Start from an updated remote base in the user's worktree directory (or next
-to the repo when none is set):
-
-```sh
-git -C "$repo" fetch origin
-git -C "$repo" worktree add "$worktree" -b "$branch" "origin/$base"
-```
-
-For a slice with no repository edits, use a dedicated `work/<session_id>/` beside `briefs/`,
-or an explicitly assigned working directory not owned by another worker. Pass any checkout to
-inspect as a read-only input path, not a shared working directory. Do not create a Git branch,
-worktree or PR for this slice. If tracked files need changing, have the worker ask MAIN to assign
-repository work before editing.
-
-For a new worker's reservation, generate a fresh `session_id` with
-`uuidgen | tr '[:upper:]' '[:lower:]'`. Resolve `omp_bin` to the absolute path of the local OMP
-executable (`command -v omp`). Use the session ID for the absolute brief path
-`briefs/<session_id>.md` and any dedicated work directory so a reused
-terminal name cannot overwrite prior work. Set `work_dir` to the chosen directory or worktree.
-Use a free Core name of 1–32 characters (`a-z`, `0-9`, `-`, `_`), starting with a letter or digit
-and not shaped like a Core address such as `t7`. Never kill an occupant to claim its name.
-
-Confirm that the `do` meta-skill is installed in the worker's environment. If it is unavailable,
-stop before launch and report the missing prerequisite. The first token of the worker's initial
-prompt must be `/do`. Pass it and the full brief as one argument; `@file` wraps the brief in a
-file block, so the slash command would not be first. The opening instruction also covers
-startup modes that pass slash commands to the worker without expanding them.
-
-```bash
-prompt=$'/do Load the `do` meta-skill (`skill://do`) if it was not expanded, and follow it for this brief.\n\n'"$(< "$brief")" &&
-  hc run --bg --json --keep --outlive-parent --no-notify \
-    --name "$name" --cwd "$work_dir" \
-    --label "orchestrate.main=$main_session" --label orchestrate.role=agent \
-    -- "$omp_bin" --session-id "$session_id" "$prompt"
-```
-
-Take the terminal `.address` from the launch response. The absolute executable bypasses Core
-templates; the fresh `--session-id` bypasses OMP auto-resume. `--outlive-parent` keeps workers alive
-if MAIN exits. Use OMP peer messages for coordination. Launch verification does not require an
-open window or an app placement.
-
-Pass `--model <exact-id>` and `--thinking <level>` to `omp` only when the user chose them. Otherwise
-preserve OMP defaults. Use the user's exact model ID or the current ledger's verified ID, not an old
-session log or a brief. `no-model` can occur without a process error.
-
-### Verify each launch before admitting it
-
-- `hc get --json "$term"` reports `state: live` and OMP in the terminal. Match its PID and the exact
-  generated `session_id` to the peer's `pid` and `sessionId` in `agent://peers?all&json`. Verify
-  the peer's `cwd` is the assigned directory.
-- `hc read --lines 0 "$term"` shows a real model (not `no-model`) and the brief is executing, or
-  MAIN has received the agent's start report and the screen confirms the model. A live process or
-  startup idle alone proves neither. Match the user-selected model if one was requested.
-- Record the PID, session and Core terminal only after verification. If still starting, keep the
-  ownership reservation and record the address and expected session ID. Reconcile on a peer
-  message or `hc wait "$term"` when otherwise blocked, not by polling.
-- On confirmed failure, inspect before retrying. Close only the failed terminal you just created
-  (`hc kill "$term"` if live, `hc rm "$term"` after it is finished) and only if it has no work to
-  preserve. Clear or replace the failed reservation under the shared claim guard only after
-  confirming the old worker cannot start or act. Never retry an uncertain launch blindly.
-
-Brief:
-
-```markdown
-# <task>
-
-You are attached to MAIN. Write `agent://<main-pid>` to reach it.
-
-## Task
-<what, why, and what done looks like>
-
-## Scope
-Working directory <path>. For repository edits: repo <repo>, worktree <path>, branch <branch> off <base>.
-You own: <paths, ticket or deliverable>. Ask MAIN before changing anything outside that scope.
-
-## Rules
-- Follow the route selected by `/do`. For repository edits, use the assigned worktree and the
-  repo's workflow. Never merge on your own. Get the PR reviewed and green, report
-  "ready to merge #<n>", merge only when MAIN answers go, then report "merged #<n>".
-- For work with no repository edits, return the agreed deliverable. Ask MAIN for a worktree
-  assignment before editing any files meant to be tracked.
-- Never release or deploy. Write MAIN when you start, when blocked, when a PR opens or merges,
-  and when the task is done. A few lines each.
-```
+tracked, including documentation and configuration, needs a PR. Follow `coord-dispatch` for repository discovery,
+worktree preparation and verified launch of a standalone OMP session in a new Herdr space.
+Do not start a worker with OMP's subagent tools, `hc run`, or tmux.
 
 ## 4. Merges and releases
 

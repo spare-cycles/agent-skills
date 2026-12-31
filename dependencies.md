@@ -27,6 +27,6 @@ With no corpus installed, the wrapper reports that specialist coverage is unavai
 for the first pass of document refinement and `typescript-practices` for the TypeScript lens
 in `sanitize`. The Sherpas catalog's `dependencies.md` maps those workflows.
 
-`coordinate` dispatches new workers through `/do` from `Les-Sherpas/agent-skills`. Install
-`do` in the worker's environment before dispatching. For releases, MAIN uses the target
+`coord-dispatch` uses the user's `wt` function for repository worktrees and local Herdr
+to open a standalone OMP session in its own space. For releases, MAIN uses the target
 repository's documented workflow.
