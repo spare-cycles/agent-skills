@@ -21,6 +21,9 @@ jobs:
       - name: Validate the catalog
         run: node scripts/validate.mjs
 
+      - name: Cross-catalog validation regression test
+        run: node --test scripts/validate.test.mjs
+
       - name: Discovery smoke test
         run: bash .github/scripts/discovery-smoke.sh
 

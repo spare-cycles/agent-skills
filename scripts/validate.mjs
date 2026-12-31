@@ -491,7 +491,7 @@ async function main() {
       if (!c.isDirectory()) continue;
       for (const s of await readdir(join(other, 'skills', c.name), { withFileTypes: true })) {
         const md = join(other, 'skills', c.name, s.name, 'SKILL.md');
-        const name = /^name:\s*(\S+)/m.exec(await readFile(md, 'utf-8').catch(() => ''))?.[1];
+        const name = parseFrontmatter(await readFile(md, 'utf-8').catch(() => ''))?.data.name;
         if (name) found.set(name, md), also++;
       }
     }
