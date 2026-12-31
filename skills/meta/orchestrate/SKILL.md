@@ -9,8 +9,8 @@ description: >-
   MAIN coordinates; the agents do the work.
 compatibility: >-
   Herdr desktop app (`herdr-app` for layout, `hc` for persistent terminals), OMP peer messaging,
-  Git and GitHub CLI. Use the same Herdr Core as the caller. The separate Herdr TUI CLI is not
-  the desktop app's backend.
+  Git, GitHub CLI, jq and uuidgen. Use the same Herdr Core as the caller. The separate Herdr TUI
+  CLI is not the desktop app's backend.
 ---
 
 # Orchestrate
@@ -58,10 +58,11 @@ Store agent briefs in the adjacent `briefs/` directory. Update the ledger after 
 - **Scope**: topic and its definition if selected, canonical repository filter if selected.
 - **MAIN**: OMP PID and session ID, Herdr terminal address, space, tab and pane IDs.
 - **Agents**: name, task, OMP PID and session ID, Herdr terminal address, tab and pane IDs, working
-  directory, owned resources (paths, ticket or deliverable), state, and exact model ID only if the
-  user chose it and the screen verified it. Record repo, worktree, branch and PR when applicable.
-  Record whether MAIN created each terminal and worktree.
-- **Merge queue** per repo, in dependency order; **Releases** pending and any merge freeze.
+  directory, read-only worktree inputs, owned resources (paths, ticket or deliverable), and state.
+  Record repo, worktree, branch and PR when applicable, and the exact model ID only if the user
+  chose it and the screen verified it. Record whether MAIN created each terminal and worktree.
+- **Merge queue** per repo, in dependency order; **Releases** pending. The repository gate below
+  is authoritative for in-flight merges and freezes across scopes.
 - **Done**: closed agents with their delivered result or merged PR, plus their session ID.
 - **For the user**: decisions waiting on them.
 
@@ -74,6 +75,17 @@ ordinal position, inherited environment of another agent, or a stale ledger entr
 terminal address (`t…`) is not a pane, tab or space ID. Scope coordination to the current local
 Core and machine: a remote address cannot be matched to a local PID.
 
+### Shared claim guard
+
+Use one short-held guard across scopes on this machine: `mkdir "$state/.claim"` where `state` is
+`~/.local/state/orchestrate`. Create the parent first. Only the successful `mkdir` acquires it.
+Record the holder's OMP PID and session ID inside, do the check and ledger reservation, then
+remove your owner record and `rmdir` the guard. On contention, do not proceed; ask the holder to
+message you when it is free and recheck on wake. Never hold it while waiting for replies,
+starting a worker, working on a merge, or deploying. Never clear a guard just because it is old;
+verify its holder is no longer live and reconcile incomplete ledger writes first. If ownership
+cannot be established, leave it in place and surface the blocker.
+
 ## 1. Take the seat
 
 1. Resolve your terminal with `hc get --json "$HC_TERMINAL_ID"`. If OMP's tool shell lacks that
@@ -85,22 +97,25 @@ Core and machine: a remote address cannot be matched to a local PID.
    with `herdr-app ls` (`.spaces[].tabs[].terminals[].terminal`). Match the terminal address, then
    read the space's `.id`, the tab's `.id`, and the terminal's `.pane`. If the window is unavailable,
    Core still runs; report that grouping needs the Herdr window open. Never restart it or Core.
-3. Check for another live MAIN in this scope via the ledger and
+3. Under the shared claim guard, check for another live MAIN in this scope via the ledger and
    `hc ls --json --label "orchestrate.topic=$scope_key" --label orchestrate.role=main`; also
-   check MAIN tabs against live terminal identity.
-   If another MAIN exists, stop and tell the user. Reuse the one local space named `$tag`; if absent,
-   rename your current space when dedicated to this topic, or create one without stealing focus:
+   check MAIN tabs against live terminal identity. If another MAIN exists, release the guard,
+   stop and tell the user. Otherwise, label your Core terminal
+   `hc label "$main_term" "orchestrate.topic=$scope_key" orchestrate.role=main`, record the seat,
+   and release the guard before moving any terminal.
+4. Reuse the one local space named `$tag`; if absent, rename your current space when dedicated
+   to this scope, or create one without stealing focus. Use JSON strings so a numeric tag stays
+   a name. Use MAIN's working directory for `start_dir` unless the user chose another.
 
    ```sh
-   herdr-app do space.rename --id "$space" --name "$tag"
+   herdr-app do space.rename "$(jq -cn --arg id "$space" --arg name "$tag" '{id:$id,name:$name}')"
    # If a dedicated space is needed instead:
-   herdr-app do space.new --name "$tag" --folder "$start_dir" --tab Shell --focus false
+   herdr-app do space.new "$(jq -cn --arg name "$tag" --arg folder "$start_dir" \
+     '{name:$name,folder:$folder,tab:"Shell",focus:false}')"
    ```
 
-   Use MAIN's working directory for `start_dir` unless the user chose another. Resolve the new
-   space ID from the app. If multiple spaces match, disambiguate by verified MAIN
-   placement or stop; do not make a duplicate. Group your terminal using the procedure below, then
-   label it `hc label "$main_term" "orchestrate.topic=$scope_key" orchestrate.role=main`. Record the seat.
+   Resolve the space ID from the app. If multiple spaces match, disambiguate by verified MAIN
+   placement or stop; do not make a duplicate. Group your terminal using the procedure below.
    On resume, resolve terminal and OMP PID afresh by live identity, not old handles. If the MAIN PID
    changed, send its new address to every live ledger agent. Keep any existing ownership and queue.
 
@@ -110,8 +125,10 @@ Core and machine: a remote address cannot be matched to a local PID.
   is visible, use `herdr-app do terminal.park --terminal "$term"` to detach only that pane; the
   program keeps running. The response can be pending: confirm the pane is gone with `herdr-app ls`
   and old placement labels are gone with `hc get --json "$term"` before relabeling. Never close
-  the source pane or tab to move it. If the park has not settled, record it as pending and finish
-  placement on the next wake; do not run it twice.
+  the source pane or tab to move it. For a worker, record an unsettled park and finish placement
+  on the next wake; do not run it twice. Before parking MAIN itself, arrange for a separate, live
+  controller to complete placement if the app returns pending. Without one, leave MAIN attached
+  in its existing tab and report that only worker tabs can be grouped.
 - Label the live terminal with `hc label "$term" "orchestrate.topic=$scope_key" "herdr.space=$space"
   herdr.tab=` (one command). With no `herdr.tab`, the app adopts the terminal into a new tab in that
   space and enables keep. Look up its new tab and pane by terminal address; confirm the same OMP
@@ -121,12 +138,14 @@ Core and machine: a remote address cannot be matched to a local PID.
 
 ## 2. Scout, introduce and group
 
-Read `agent://peers?all&json` at startup and each wake. Match peers by explicit assignment to this
-scope or by their task matching every selected filter. A `<TAG>:` title or latest output
-(`agent://<pid>`) can provide evidence. Use `cwd` and Git common dirs to find checkouts and
-worktrees, not to decide task membership. If a plausible match is unclear, ask what the peer is
-working on before grouping or assigning it. Never claim, move, rename or close unrelated work or
-an agent another MAIN owns without an agreed handoff.
+Read `agent://peers?all&json` at startup and each wake. Identify all MAINs first using
+`hc ls --json --label orchestrate.role=main` and their live ledger identities. They are contacts,
+never workers to introduce, group, relabel or close. Match remaining peers by explicit assignment
+or by their task matching every selected filter. A `<TAG>:` title or latest output (`agent://<pid>`)
+can provide evidence. Use `cwd` and Git common dirs to find checkouts and worktrees, not to decide
+task membership. Ask plausible but unclear peers what they are working on without asserting
+ownership. If a task or peer matches multiple scopes, apply the ownership rule below before
+sending instructions or moving it.
 
 Join peers to local Herdr terminals by OMP PID (`hc get --json <address>` → `.foreground.pid`);
 for a directly launched agent `.pid` can be the same, but never treat an owning shell's PID as an
@@ -136,13 +155,13 @@ Herdr only with their agreement, after the old process has stopped. For agents d
 work, check `git -C <worktree> status -sb` and
 `gh pr list --repo <owner/repo> --head <branch> --json number,state,url`.
 
-Write once to each new in-scope agent's `agent://<pid>`:
+Once this MAIN has reserved the worker in the ledger, write once to its `agent://<pid>`:
 
 > I am MAIN for <scope>; reach me by writing `agent://<main-pid>`. I prevent collisions and decide
 > when PRs merge and when we release. Reply with your task in one line; working directory;
 > resources you own or plan to change; repo, branch, worktree and PR if applicable; and what you
-> wait on. Ask me before changing anything outside your assignment or merging a PR. Never release
-> or deploy yourself. Keep working meanwhile.
+> wait on. Ask me before changing anything outside your assignment. Request a go before merging
+> and wait for it. Never release or deploy yourself. Keep working meanwhile.
 
 Group confirmed in-scope terminals using the procedure above and tag them `orchestrate.role=agent`.
 Record replies and ownership. Replies wake the session; end the turn when only a reply is pending.
@@ -150,12 +169,24 @@ Do not poll or resend an introduction already delivered to the same OMP session.
 
 ## 3. Assign work and prevent collisions
 
-Match the request's purpose to the topic filter and what it concerns to the repo filter, when
-present. Leave out-of-scope work alone. Before assigning in-scope work, check the ledger and any
-overlapping MAIN scopes on the same Core for an existing owner. Keep that owner unless MAINs agree
-to a handoff. For unowned work matching several active scopes, prefer the combined topic-and-repo
-scope over a broader match. If no single scope is more specific, agree who owns the task before
-dispatching. For repository work, also check paths in open PRs in each affected repository:
+Apply the same ownership rule when adopting a running worker and when dispatching a new one:
+
+1. Match the task against all active scopes. If already owned, keep its owner unless both MAINs
+   agree to a handoff. If unowned, route it to the most specific matching scope: a combined
+   topic-and-repo scope takes precedence over its broader matches. If matches are incomparable,
+   agree who owns the task before acting. Leave unrelated work alone.
+2. Before claiming, check proposed writable resources across **all** active scope ledgers, even
+   those whose filters do not match the task. For repository work, also check paths in open PRs in
+   each affected repository. If ownership overlaps, agree who acts first.
+3. Under the shared claim guard, recheck the selected MAIN, the task and resources against
+   current ledger reservations. If adopting, also recheck the worker's identity and that it
+   has not become a MAIN. If dispatching, generate the session ID below and record it with the
+   pending reservation. Reserve before releasing the guard. For a handoff, record it in both
+   ledgers under the guard, then tell the worker who owns it. Only the recorded MAIN may
+   introduce, relabel, move or start the worker. If a check changes the outcome, release the
+   guard before contacting another MAIN.
+
+Open PR check:
 
 ```sh
 gh pr list --repo <owner/repo> --state open --json number,headRefName,files \
@@ -167,34 +198,41 @@ or writable resource; for code, one agent also owns each path (within its repo),
 worktree. If slices share a writable resource, sequence the changes or fold them together. For a
 shared code change, the second agent waits and rebases. Tell both agents and record late overlaps.
 
-Parallelize only independent slices. For a slice that changes code, create a separate branch and
-worktree from an updated remote base in the user's worktree directory (or next to the repo when
-none is set):
+Parallelize only independent slices. Any slice that adds, edits or removes files meant to be
+tracked in a repository, including documentation and configuration, needs a PR and its own
+branch and worktree. Start from an updated remote base in the user's worktree directory (or next
+to the repo when none is set):
 
 ```sh
 git -C "$repo" fetch origin
 git -C "$repo" worktree add "$worktree" -b "$branch" "origin/$base"
 ```
 
-For a slice that does not change code, use the directory the task needs or create a dedicated
-`work/<name>/` beside `briefs/`. Do not create a branch, worktree or PR just to dispatch it. If the
-worker discovers a code change is needed, have it ask MAIN to assign the repository work before
-editing. Set `work_dir` to the chosen directory (the assigned worktree for code changes).
+For a slice with no repository edits, use a dedicated `work/<session_id>/` beside `briefs/`,
+or an explicitly assigned working directory not owned by another worker. Pass any checkout to
+inspect as a read-only input path, not a shared working directory. Do not create a Git branch,
+worktree or PR for this slice. If tracked files need changing, have the worker ask MAIN to assign
+repository work before editing.
 
-Write the brief to `briefs/<name>.md` as shown below. Use a unique live Core name (1–32 characters,
-`a-z`, `0-9`, `-`, `_`, preferably prefixed by the topic or repository name). If taken, choose a
-new name; never kill an occupant to claim it. Use the absolute brief path and launch OMP in Core:
+For a new worker's reservation, generate a fresh `session_id` with
+`uuidgen | tr '[:upper:]' '[:lower:]'`. Resolve `omp_bin` to the absolute path of the local OMP
+executable (`command -v omp`). Use the session ID for the absolute brief path
+`briefs/<session_id>.md` and any dedicated work directory so a reused
+terminal name cannot overwrite prior work. Set `work_dir` to the chosen directory or worktree.
+Use a free Core name of 1–32 characters (`a-z`, `0-9`, `-`, `_`), starting with a letter or digit
+and not shaped like a Core address such as `t7`. Never kill an occupant to claim its name.
 
 ```sh
 hc run --bg --json --keep --outlive-parent --no-notify \
   --name "$name" --cwd "$work_dir" \
   --label "orchestrate.topic=$scope_key" --label orchestrate.role=agent \
-  --label "herdr.space=$space" -- omp "@$brief"
+  --label "herdr.space=$space" -- "$omp_bin" --session-id "$session_id" "@$brief"
 ```
 
-Take the terminal `.address` from the launch response. `--outlive-parent` keeps workers alive if
-MAIN exits; OMP peer messages, not Core parent notes, carry coordination. The display label gives
-the agent a new tab without injecting a command into a shell or taking user focus.
+Take the terminal `.address` from the launch response. The absolute executable bypasses Core
+templates; the fresh `--session-id` bypasses OMP auto-resume. `--outlive-parent` keeps workers
+alive if MAIN exits. Use OMP peer messages for coordination. The display label gives the agent a
+new tab without injecting a command into a shell or taking user focus.
 
 Pass `--model <exact-id>` and `--thinking <level>` to `omp` only when the user chose them. Otherwise
 preserve OMP defaults. Use the user's exact model ID or the current ledger's verified ID, not an old
@@ -202,18 +240,21 @@ session log, another topic, or a brief. `no-model` can occur without a process e
 
 ### Verify each launch before admitting it
 
-- `hc get --json "$term"` reports `state: live` and OMP in the terminal. Match its PID and new
-  `sessionId` in `agent://peers?all&json` and verify the peer's `cwd` is the assigned directory.
+- `hc get --json "$term"` reports `state: live` and OMP in the terminal. Match its PID and the exact
+  generated `session_id` to the peer's `pid` and `sessionId` in `agent://peers?all&json`. Verify
+  the peer's `cwd` is the assigned directory.
 - `hc read --lines 0 "$term"` shows a real model (not `no-model`) and the brief is executing, or
   MAIN has received the agent's start report and the screen confirms the model. A live process or
   startup idle alone proves neither. Match the user-selected model if one was requested.
 - Confirm app placement by terminal address and name the tab. Record the PID, session, terminal,
   and app IDs only after verification. If the window is closed but the agent started, record the
-  verified Core terminal and mark layout pending. If still starting, record a pending launch by
-  address; reconcile on a peer message or `hc wait "$term"` when otherwise blocked, not by polling.
+  verified Core terminal and mark layout pending. If still starting, keep the ownership reservation
+  and record the address and expected session ID. Reconcile on a peer message or `hc wait "$term"`
+  when otherwise blocked, not by polling.
 - On confirmed failure, inspect before retrying. Close only the failed terminal you just created
   (`hc kill "$term"` if live, `hc rm "$term"` after it is finished) and only if it has no work to
-  preserve. Fix the cause before starting a replacement; never retry an uncertain launch blindly.
+  preserve. Clear or replace the failed reservation under the shared claim guard only after
+  confirming the old worker cannot start or act. Never retry an uncertain launch blindly.
 
 Brief:
 
@@ -226,36 +267,52 @@ You are one of the agents in <scope>. Write `agent://<main-pid>` to reach MAIN.
 <what, why, and what done looks like>
 
 ## Scope
-Working directory <path>. For code changes: repo <repo>, worktree <path>, branch <branch> off <base>.
+Working directory <path>. For repository edits: repo <repo>, worktree <path>, branch <branch> off <base>.
 You own: <paths, ticket or deliverable>. Ask MAIN before changing anything outside that scope.
 
 ## Rules
-- For code changes, build it the repo's usual way; use the `feature` or `bugfix` skill when
-  installed, except that you never merge on your own. Get the PR reviewed and green, report
-  "ready to merge #<n>", merge only when MAIN answers go, then report "merged #<n>".
-- For work that does not change code, return the agreed deliverable. Ask MAIN before taking on
-  any code changes.
+- For any repository edits, use the assigned worktree and the repo's workflow; use the `feature`
+  or `bugfix` skill when applicable and installed. Never merge on your own. Get the PR reviewed
+  and green, report "ready to merge #<n>", merge only when MAIN answers go, then report "merged #<n>".
+- For work with no repository edits, return the agreed deliverable. Ask MAIN for a worktree
+  assignment before editing any files meant to be tracked.
 - Never release or deploy. Write MAIN when you start, when blocked, when a PR opens or merges,
   and when the task is done. A few lines each.
 ```
 
 ## 4. Merges and releases
 
-Keep one merge in flight per repo. On "ready to merge #N":
+All scopes use the same gate for a repository. Use its canonical lowercase `owner/name`; create
+`"$state/repos/$owner/$repo_name"` and acquire the gate with
+`mkdir "$state/repos/$owner/$repo_name/in-flight"`. Only a successful `mkdir` grants authority.
+Record the holder's MAIN PID/session, `merge` with PR number or `release`, and any delegate or
+run reference inside the gate. The holder is the only MAIN that can give a merge go, merge
+directly or start a release for that repository. Do not authorize anything if acquisition fails;
+check the holder's operation and ask for a message when it finishes. If a holder disappears,
+reconcile the PR or release run and any outstanding authorization before clearing the gate.
+Time elapsed, process exit or a missing owner record is not proof the operation ended.
 
-```sh
-gh pr view <n> --repo <owner/repo> \
-  --json mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,baseRefName
-```
+- **Merge:** After "ready to merge #N", acquire the gate, then check that this is the next eligible
+  PR across the affected queues and inspect the PR:
 
-Give go only when checks pass, review is done, the PR is mergeable and dependencies are merged.
-Otherwise say what it waits for. After "merged #N", ask agents with open branches to rebase,
-starting with the next PR. The branch owner rebases it. An agent that left with a ready PR:
-merge it yourself after the same checks, then record it.
+  ```sh
+  gh pr view <n> --repo <owner/repo> \
+    --json mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,baseRefName
+  ```
 
-Release only a coherent merged set: freeze merges, tell agents and record the freeze, run the
-repo's documented release workflow (or hand it to one agent), then lift the freeze and tell agents.
-Production releases need the user's go unless they already authorized them for this scope.
+  Give go only when checks pass, review is done, the PR is mergeable and dependencies are merged.
+  If the branch owner has left, MAIN can merge under the same gate. Hold it until GitHub confirms
+  the merge or the grant is withdrawn and the worker confirms it will not merge. If you cannot
+  give go, release the gate and say what the PR waits for. After merging, notify other affected
+  MAINs and ask branch owners targeting the same repository and base to rebase in queue order.
+- **Release:** Acquire the same gate before announcing a freeze or choosing the release revision.
+  It cannot be acquired while a merge go is outstanding. Notify affected MAINs and workers, verify
+  the revision is a coherent merged set, then run the documented workflow or delegate it to one
+  release worker. Hold the gate through completion or confirmed cancellation. Production releases
+  need the user's go unless they already authorized them for this scope.
+
+To release the gate, remove only its holder-owned records, `rmdir` it and notify waiters. Never
+clear a gate you did not acquire or explicitly recover after verifying the operation has ended.
 
 ## 5. Close finished agents
 
@@ -272,10 +329,11 @@ Resolve the terminal again and confirm it is the ledger's OMP session. Use `hc k
 terminals MAIN created; ask the user before closing a terminal you adopted. Once `hc get` shows
 `state: finished`, `hc rm "$term"` removes the record. The app drops the finished terminal's pane;
 never close a whole tab or space that may contain someone else's terminal. The OMP session remains
-resumable via `omp --resume <session-id>`. Remove only a worktree MAIN created whose branch merged
-(`git -C "$repo" worktree remove "$worktree"`). Keep non-repository deliverables available. Move
-the row to **Done**. Never close an agent with work that has not been handed off, committed or
-merged as applicable: ask it to finish or ask the user.
+resumable via `omp --resume <session-id>`. Under the shared claim guard, remove only a worktree
+MAIN created whose branch merged (`git -C "$repo" worktree remove "$worktree"`). First check that
+no live worker, pending assignment or job uses it as a working directory or read-only input.
+Keep non-repository deliverables available. Move the row to **Done**. Never close an agent with
+work that has not been handed off, committed or merged: ask it to finish or ask the user.
 
 ## 6. Report to the user
 
