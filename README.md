@@ -53,17 +53,16 @@ into this repo, so they keep getting upstream updates.
 
 `.claude-plugin/marketplace.json` lists every skill as its own Claude Code plugin, so Claude Code can
 install one skill at a time without the `skills` CLI. Each plugin is a single root skill, which needs
-Claude Code 2.1.142 or later. Replace `harden-plan` with any skill name.
+Claude Code 2.1.142 or later. Replace `meme-finder` with any skill name from this catalog.
 
 ```sh
 claude plugin marketplace add spare-cycles/agent-skills
-claude plugin install harden-plan@spare-cycles-agent-skills
+claude plugin install meme-finder@spare-cycles-agent-skills
 claude plugin marketplace update spare-cycles-agent-skills   # then:
-claude plugin update harden-plan@spare-cycles-agent-skills   # or turn on the marketplace's auto-update
+claude plugin update meme-finder@spare-cycles-agent-skills   # or turn on the marketplace's auto-update
 ```
 
-Entries carry no `version`, so the commit is the version. `refine-document` and `execute-autonomously`
-declare the skills they call (`strip-legacy-content`, `harden-plan`) as plugin dependencies.
+Entries carry no `version`, so the commit is the version.
 `scripts/validate.mjs` fails until each skill has exactly one matching entry.
 
 ### In Infinitary
@@ -76,8 +75,8 @@ do not ship as a runbook.
 ## Catalog
 
 Each skill lives at `skills/<category>/<skill>/SKILL.md`. Categories only organise this repo;
-installed skills are flat. `dependencies.md` shows which skills call which, including two edges into
-the Sherpas catalog (`Les-Sherpas/agent-skills`), which holds the work skills.
+installed skills are flat. [`dependencies.md`](dependencies.md) shows which skills call which,
+including relationships with the separate `Les-Sherpas/agent-skills` catalog.
 
 ## MCP servers
 

@@ -21,8 +21,8 @@ metadata:
 # TypeScript practices
 
 Rules and gates for TypeScript (5.x through 7.0) compiled or checked by `tsc`, running on Node.js or
-shipped through a bundler. React components, hooks and JSX typing are framework rules: the React
-packs of `scan-code-quality` add them on top of this skill. Plain `.js` files are out of scope
+shipped through a bundler. Review React components, hooks and JSX typing separately against the
+project's framework conventions and the documentation for its installed version. Plain `.js` files are out of scope
 except where a gate checks them as part of a TypeScript package.
 
 ## Read the project first
