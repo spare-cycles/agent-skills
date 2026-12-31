@@ -22,7 +22,7 @@ prepare() {
   base=$(git -C "$checkout" rev-parse --verify refs/remotes/origin/main)
   zsh -lic 'cd -- "$1" && wt --no-cd "$2" "$3"' coord-dispatch "$checkout" "$branch" "$base" >&2
   [[ -d $dir && $(git -C "$dir" rev-parse --show-toplevel) == "$(cd -- "$dir" && pwd -P)" &&
-    $(git -C "$dir" symbolic-ref --quiet --short HEAD) == "$branch" &&
+    $(git -C "$dir" symbolic-ref --quiet HEAD) == "refs/heads/$branch" &&
     $(git -C "$dir" rev-parse HEAD) == "$base" ]] || fail "wt did not create $dir on $branch at $base"
   printf '%s\n' "$dir"
 }

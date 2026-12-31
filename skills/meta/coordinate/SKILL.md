@@ -162,8 +162,8 @@ path (within its repo), branch and worktree. If slices share a writable resource
 changes or fold them together. For a shared code change, the second agent waits and rebases.
 Tell both agents and record late overlaps.
 
-Parallelize only independent slices. Any slice that changes tracked files, including
-documentation and configuration, needs a PR. Follow `coord-dispatch` for repository discovery,
+Parallelize only independent slices. Any slice that adds, edits or removes files meant to be
+tracked, including documentation and configuration, needs a PR. Follow `coord-dispatch` for repository discovery,
 worktree preparation and verified launch of a standalone OMP session in a new Herdr space.
 Do not start a worker with OMP's subagent tools, `hc run`, or tmux.
 

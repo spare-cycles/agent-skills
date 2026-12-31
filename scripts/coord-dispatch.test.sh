@@ -43,6 +43,7 @@ EOF
 chmod +x "$tmp/bin/"*
 
 branch=fix/dispatch
+git -C "$tmp/checkout" tag "$branch" "$old"
 worktree=$(bash "$dispatch" plan "$tmp/checkout" "$branch")
 [[ ! -e $worktree ]]
 [[ $(bash "$dispatch" prepare "$tmp/checkout" "$branch") == "$worktree" ]]

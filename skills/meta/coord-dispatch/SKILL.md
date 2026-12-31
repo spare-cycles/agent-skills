@@ -41,6 +41,8 @@ run `bash "$SKILL_DIR/scripts/dispatch.sh"` with the subcommands below.
    Use the returned absolute path as `work_dir`; it must match the reservation. Do not switch,
    reset or update files in the original checkout. If `origin/main` or `wt` is unavailable,
    report the failure; do not silently use a stale or different base or another worktree command.
+   If preparation fails before launch, record any branch or worktree it created and release
+   the pending assignment under the claim guard. Preserve partial work for inspection.
 
 Use this worktree for repository work, including read-only investigation. If the task has no
 repository, use a meaningful existing folder if there is one. Otherwise, choose a temporary
@@ -72,9 +74,10 @@ Working directory <path>. For repository work: repo <repo>, worktree <path>, bra
 from the fetched `origin/main`. Own only <paths, ticket or deliverable>. Ask before expanding.
 
 ## Rules
-- Work in this session. Do not launch subagents or other workers unless the user asks.
-- Follow the repository's workflow. If changing tracked files, open a PR, get it reviewed and
-  green, and report "ready to merge #<n>". Merge only on MAIN's go; then report "merged #<n>".
+- Work in this session. Do not launch subagents or other workers; route new assignments to MAIN.
+- Follow the repository's workflow. If adding, editing or removing files meant to be tracked,
+  open a PR, get it reviewed and green, and report "ready to merge #<n>". Merge only on MAIN's
+  go; then report "merged #<n>".
 - Never release or deploy. Tell MAIN when you start, are blocked, open or merge a PR, or finish.
 ```
 
