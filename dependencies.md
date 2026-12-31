@@ -5,6 +5,7 @@ skill still runs without.
 
 ```mermaid
 flowchart LR
+  coord-dispatch -->|loads| coordinate
   subgraph separate["Separately installed specialists and corpus skills"]
     cbt-expert -->|loads| cbt
     french-insurance-law-expert -->|loads| french-insurance-law
@@ -26,5 +27,6 @@ With no corpus installed, the wrapper reports that specialist coverage is unavai
 for the first pass of document refinement and `typescript-practices` for the TypeScript lens
 in `sanitize`. The Sherpas catalog's `dependencies.md` maps those workflows.
 
-`orchestrate` briefs the agents it spawns to use `feature` or `bugfix` when installed. It follows
-the target repo's documented release workflow and does not require either skill.
+`coordinate` dispatches new workers through `/do` from `Les-Sherpas/agent-skills`. Install
+`do` in the worker's environment before dispatching. For releases, MAIN uses the target
+repository's documented workflow.

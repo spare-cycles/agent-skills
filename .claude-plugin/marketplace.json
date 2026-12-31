@@ -46,9 +46,15 @@
       "category": "meta"
     },
     {
-      "name": "orchestrate",
-      "source": "./skills/meta/orchestrate",
+      "name": "coordinate",
+      "source": "./skills/meta/coordinate",
       "category": "meta"
+    },
+    {
+      "name": "coord-dispatch",
+      "source": "./skills/meta/coord-dispatch",
+      "category": "meta",
+      "dependencies": ["coordinate"]
     },
     {
       "name": "assess-true-quality",
