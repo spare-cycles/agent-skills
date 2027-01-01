@@ -11,6 +11,7 @@ const base = '1'.repeat(40);
 const middle = '2'.repeat(40);
 const head = '3'.repeat(40);
 const fakeToken = `ghp_${'Synthetic'.repeat(4)}`;
+const fakeIdentity = `# Fictitious format fixture\nAGE-SECRET-KEY-1${'Q'.repeat(58)}\n`;
 const leak = 'raw-child-stderr-must-not-escape';
 const defaultCiphertext = { github_token: 'ENC[fake]', sops: { age: [{ recipient: `age1${'q'.repeat(58)}`, enc: 'fake' }], mac: 'ENC[fake]', version: '3.13.3' } };
 const samplePages = [
@@ -33,6 +34,8 @@ function fixture(t) {
   const secrets = join(root, 'secrets.sops.json');
   const identity = join(root, 'key.txt');
   const ghSeen = join(root, 'gh-called');
+  const ghConfigSeen = join(root, 'gh-config');
+  const ambientGh = join(xdg, 'gh');
   const sopsSeen = join(root, 'sops-called');
   const pages = join(root, 'pages');
   const decrypted = join(root, 'decrypted');
@@ -44,10 +47,13 @@ function fixture(t) {
   mkdirSync(join(xdg, 'post-deploy-changelog'), { recursive: true, mode: 0o700 });
   put(config, JSON.stringify(profile));
   put(secrets, JSON.stringify(defaultCiphertext));
-  put(identity, 'native-identity-stand-in');
+  put(identity, fakeIdentity);
+  mkdirSync(ambientGh);
+  put(join(ambientGh, 'hosts.yml'), 'github.com:\n    api_host: unused.example.invalid\n');
   put(decrypted, fakeToken);
   put(pages, samplePages.map(page => JSON.stringify(page)).join('\n'));
-  const repl = script => script.replaceAll('$FIXTURE$', JSON.stringify(root)).replaceAll('$TOKEN$', JSON.stringify(fakeToken)).replaceAll('$ERROR$', JSON.stringify(leak));
+  const repl = script => script.replaceAll('$FIXTURE$', JSON.stringify(root)).replaceAll('$TOKEN$', JSON.stringify(fakeToken))
+    .replaceAll('$IDENTITY$', JSON.stringify(fakeIdentity)).replaceAll('$ERROR$', JSON.stringify(leak));
   writeFileSync(join(bin, 'sops'), `#!${process.execPath}\n${repl(`
 const fs = require('node:fs');
 const root = $FIXTURE$;
@@ -55,7 +61,7 @@ fs.writeFileSync(root+'/sops-called', 'yes');
 if (process.env.SOPS_AGE_KEY_FILE !== '/dev/fd/3' || process.env.SOPS_AGE_KEY || process.env.SOPS_AGE_KEY_CMD || process.env.GH_TOKEN || process.env.HOME !== '/dev/null') process.exit(41);
 const identity = fs.fstatSync(3);
 const selected = fs.statSync(root+'/key.txt');
-if (identity.dev !== selected.dev || identity.ino !== selected.ino || fs.readFileSync(process.env.SOPS_AGE_KEY_FILE, 'utf8') !== 'native-identity-stand-in') process.exit(44);
+if (identity.dev !== selected.dev || identity.ino !== selected.ino || fs.readFileSync(process.env.SOPS_AGE_KEY_FILE, 'utf8') !== $IDENTITY$) process.exit(44);
 if (process.argv.at(-1) !== 'secrets.sops.json' || !process.argv.includes('["github_token"]') || !fs.readFileSync(0,'utf8').includes('ENC[')) process.exit(42);
 const value = fs.readFileSync(root+'/decrypted', 'utf8');
 if (value === 'bad-decryption') { console.error($TOKEN$, $ERROR$); process.exit(4); }
@@ -67,13 +73,16 @@ const root = $FIXTURE$;
 const args = process.argv.slice(2);
 fs.writeFileSync(root+'/gh-called', JSON.stringify(args));
 if (process.env.GH_TOKEN !== $TOKEN$ || process.env.GH_DEBUG || process.env.SOPS_AGE_KEY_FILE || args.includes($TOKEN$)) process.exit(43);
+const config = process.env.GH_CONFIG_DIR;
+if (process.env.HOME !== '/dev/null' || process.env.XDG_CONFIG_HOME !== '/dev/null' || !config || fs.readdirSync(config).length) process.exit(45);
+fs.writeFileSync(root+'/gh-config', config);
 const value = fs.readFileSync(root+'/pages', 'utf8');
 if (value === 'denied') { console.error($TOKEN$, $ERROR$); process.exit(5); }
 console.error($TOKEN$, $ERROR$);
 process.stdout.write(value);
 `)}`, { mode: 0o700 });
-  const env = { HOME: root, XDG_CONFIG_HOME: xdg, PATH: `${bin}:${process.env.PATH}`, GH_TOKEN: 'untrusted-ambient', GH_DEBUG: 'api', SOPS_AGE_KEY: 'untrusted-ambient', SOPS_AGE_KEY_CMD: 'not-an-allowed-command' };
-  return { root, xdg, config, secrets, identity, ghSeen, sopsSeen, pages, decrypted, profile, env,
+  const env = { HOME: root, XDG_CONFIG_HOME: xdg, PATH: `${bin}:${process.env.PATH}`, GH_CONFIG_DIR: ambientGh, GH_TOKEN: 'untrusted-ambient', GH_DEBUG: 'api', SOPS_AGE_KEY: 'untrusted-ambient', SOPS_AGE_KEY_CMD: 'not-an-allowed-command' };
+  return { root, xdg, config, secrets, identity, ghSeen, ghConfigSeen, ambientGh, sopsSeen, pages, decrypted, profile, env,
     call: (args, override = {}) => spawnSync(process.execPath, [runner, ...args], { cwd: root, env: { ...env, ...override }, encoding: 'utf8', timeout: 5000 }) };
 }
 
@@ -102,6 +111,8 @@ test('invalid local inputs stop before any credential or network command', async
     ['missing key', f => rmSync(f.identity), /Age identity file is missing/],
     ['insecure key', f => chmodSync(f.identity, 0o644), /accessible only to you/],
     ['symlink key', f => { rmSync(f.identity); symlinkSync(f.secrets, f.identity); }, /symbolic link/],
+    ['non-native identity mixed into a native file', f => put(f.identity, `${fakeIdentity}AGE-PLUGIN-FIXTURE-1FAKE\n`), /only native age-keygen identities/],
+    ['comments without an identity', f => put(f.identity, '# No identity\n'), /only native age-keygen identities/],
     ['plaintext secrets', f => put(f.secrets, JSON.stringify({ github_token: fakeToken })), /native age recipients/],
     ['mixed backends', f => put(f.secrets, JSON.stringify({ ...defaultCiphertext, sops: { ...defaultCiphertext.sops, kms: [{ arn: 'example' }] } })), /native age recipients/],
   ]) {
@@ -135,7 +146,7 @@ test('debugging, unknown repository alias and non-SHA refs never call GitHub', t
   assert.ok(!existsSync(f.ghSeen));
 });
 
-test('combines all pages in order using only the pinned GitHub token and a GET', t => {
+test('combines all pages in order using a GET and isolated GitHub CLI configuration', t => {
   const f = fixture(t);
   const result = f.call(['commits', 'app', base, head]);
   assert.equal(result.status, 0, result.stderr);
@@ -143,6 +154,9 @@ test('combines all pages in order using only the pinned GitHub token and a GET',
   const args = JSON.parse(readFileSync(f.ghSeen));
   assert.deepEqual(args.slice(0, 7), ['api', '--hostname', 'github.com', '--method', 'GET', '--paginate', '--jq']);
   assert.equal(args.at(-1), `repos/example-org/example-app/compare/${base}...${head}?per_page=100`);
+  const usedConfig = readFileSync(f.ghConfigSeen, 'utf8');
+  assert.notEqual(usedConfig, f.ambientGh);
+  assert.ok(!existsSync(usedConfig), 'ephemeral gh config must be removed after comparison');
 });
 
 test('redacts the configured token in settings and successful GitHub payloads, and suppresses child diagnostics', t => {
@@ -190,10 +204,14 @@ test('real SOPS accepts the pinned age identity and not one in the ambient store
   }
   const publicKey = spawnSync('age-keygen', ['-y', f.identity], { env, encoding: 'utf8' });
   assert.equal(publicKey.status, 0, 'synthetic recipient generation failed');
-  const encrypted = spawnSync('sops', ['encrypt', '--age', publicKey.stdout.trim(), '--input-type', 'json', '--output-type', 'json', '--filename-override', 'secrets.sops.json'],
-    { cwd: f.root, env, input: JSON.stringify({ github_token: fakeToken }), encoding: 'utf8' });
-  assert.equal(encrypted.status, 0, 'synthetic fixture encryption failed');
-  put(f.secrets, encrypted.stdout);
+  put(join(f.root, '.sops.yaml'), 'creation_rules:\n  - encrypted_regex: "^unrelated_field$"\n');
+  const editor = join(f.root, 'fixture-editor');
+  writeFileSync(editor, `#!${process.execPath}\nrequire('node:fs').writeFileSync(process.argv[2], ${JSON.stringify(JSON.stringify({ github_token: fakeToken }))});\n`, { mode: 0o700 });
+  rmSync(f.secrets);
+  const created = spawnSync('sh', ['-c', 'umask 077; exec "$@"', '_', 'sops', '--config', '/dev/null', '--age', publicKey.stdout.trim(), f.secrets],
+    { cwd: f.root, env: { ...env, EDITOR: editor, SOPS_AGE_KEY_FILE: f.identity }, encoding: 'utf8' });
+  assert.equal(created.status, 0, 'synthetic fixture creation failed');
+  assert.ok(JSON.parse(readFileSync(f.secrets)).github_token.startsWith('ENC['), 'explicit editor setup must ignore ambient encryption rules');
   const verify = f.call(['preflight'], { PATH: process.env.PATH });
   assert.equal(verify.status, 0, verify.stderr);
   assert.deepEqual(JSON.parse(verify.stdout).repositories, f.profile.repositories);
