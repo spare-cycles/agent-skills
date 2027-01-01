@@ -11,6 +11,11 @@
       "category": "communication"
     },
     {
+      "name": "post-deploy-changelog",
+      "source": "./skills/communication/post-deploy-changelog",
+      "category": "communication"
+    },
+    {
       "name": "strip-legacy-content",
       "source": "./skills/engineering/strip-legacy-content",
       "category": "engineering"

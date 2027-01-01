@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "repositories": { "storefront": "example-org/example-storefront" },
+  "style": {
+    "language": "English",
+    "instructions": ["Use the title ‘Storefront update’ with the deployment date.", "Group changes under customer-facing topics and put internal changes last."]
+  },
+  "slack": { "channel_id": "C0123456789" },
+  "secrets_file": "/absolute/private/path/secrets.sops.json",
+  "age_identity_file": "/absolute/private/path/age/keys.txt"
+}
