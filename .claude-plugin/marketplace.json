@@ -11,21 +11,6 @@
       "category": "communication"
     },
     {
-      "name": "post-deploy-changelog",
-      "source": "./skills/communication/post-deploy-changelog",
-      "category": "communication"
-    },
-    {
-      "name": "strip-legacy-content",
-      "source": "./skills/engineering/strip-legacy-content",
-      "category": "engineering"
-    },
-    {
-      "name": "typescript-practices",
-      "source": "./skills/engineering/typescript-practices",
-      "category": "engineering"
-    },
-    {
       "name": "write-children-story",
       "source": "./skills/family/write-children-story",
       "category": "family"
@@ -39,27 +24,6 @@
       "name": "call-french-insurance-law-agent",
       "source": "./skills/legal/call-french-insurance-law-agent",
       "category": "legal"
-    },
-    {
-      "name": "move-session-from-server",
-      "source": "./skills/meta/move-session-from-server",
-      "category": "meta"
-    },
-    {
-      "name": "move-session-to-server",
-      "source": "./skills/meta/move-session-to-server",
-      "category": "meta"
-    },
-    {
-      "name": "coordinate",
-      "source": "./skills/meta/coordinate",
-      "category": "meta"
-    },
-    {
-      "name": "coord-dispatch",
-      "source": "./skills/meta/coord-dispatch",
-      "category": "meta",
-      "dependencies": ["coordinate"]
     },
     {
       "name": "assess-true-quality",

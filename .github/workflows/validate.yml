@@ -24,12 +24,6 @@ jobs:
       - name: Cross-catalog validation regression test
         run: node --test scripts/validate.test.mjs
 
-      - name: Changelog preflight self-test
-        run: bash skills/communication/post-deploy-changelog/scripts/selftest
-
-      - name: Coordinate dispatch regression test
-        run: bash scripts/coord-dispatch.test.sh
-
       - name: Discovery smoke test
         run: bash .github/scripts/discovery-smoke.sh
 

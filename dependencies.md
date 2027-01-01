@@ -5,7 +5,6 @@ skill still runs without.
 
 ```mermaid
 flowchart LR
-  coord-dispatch -->|loads| coordinate
   subgraph separate["Separately installed specialists and corpus skills"]
     cbt-expert -->|loads| cbt
     french-insurance-law-expert -->|loads| french-insurance-law
@@ -22,11 +21,3 @@ flowchart LR
 ```
 
 With no corpus installed, the wrapper reports that specialist coverage is unavailable.
-
-`Les-Sherpas/agent-skills` is a separate catalog. Install `strip-legacy-content` from this catalog
-for the first pass of document refinement and `typescript-practices` for the TypeScript lens
-in `sanitize`. The Sherpas catalog's `dependencies.md` maps those workflows.
-
-`coord-dispatch` uses the user's `wt` function for repository worktrees and local Herdr
-to open a standalone OMP session in its own space. Install `do` in the worker's environment
-for task routing. For releases, MAIN uses the target repository's documented workflow.

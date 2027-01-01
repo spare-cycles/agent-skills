@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-set -eu
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-node --test "$here/selftest.mjs"
-printf '%s\n' 'SELFTEST PASSED'
