@@ -75,14 +75,8 @@ do not ship as a runbook.
 ## Catalog
 
 Each skill lives at `skills/<category>/<skill>/SKILL.md`. Categories only organise this repo;
-installed skills are flat. [`dependencies.md`](dependencies.md) shows which skills call which,
-including relationships with the separate `Les-Sherpas/agent-skills` catalog.
-
-[`post-deploy-changelog`](skills/communication/post-deploy-changelog/SKILL.md) drafts from supplied
-changes without credentials. For GitHub range lookup and approved Slack posting, see the
-[private profile setup](skills/communication/post-deploy-changelog/references/setup.md). If a
-same-named skill is already installed from another source, use an isolated store to try this one
-first. Keep only one install source per skill name in a shared store.
+installed skills are flat. [`dependencies.md`](dependencies.md) shows which skills and agents
+work together, including separately installed specialists.
 
 ## MCP servers
 
