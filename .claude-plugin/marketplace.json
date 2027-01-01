@@ -34,6 +34,11 @@
       "name": "mailer-cleanup",
       "source": "./skills/toolbox/mailer-cleanup",
       "category": "toolbox"
+    },
+    {
+      "name": "inventory-photos",
+      "source": "./skills/toolbox/inventory-photos",
+      "category": "toolbox"
     }
   ]
 }
